@@ -100,7 +100,7 @@ async def gemini_accepts(reasoning: GeminiRestReasoning) -> bool:
     url = GEMINI_REST.format(model=reasoning.model).removesuffix(":generateContent")
     async with httpx.AsyncClient(timeout=10) as client:
         response = await client.get(url, headers={"x-goog-api-key": reasoning.key})
-    return response.status_code == HTTPStatus.OK
+    return bool(response.status_code == HTTPStatus.OK)
 
 
 @router.post("/ai/gemini")

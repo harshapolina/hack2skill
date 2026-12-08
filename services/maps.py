@@ -3,6 +3,7 @@
 import os
 from threading import Lock
 from time import monotonic
+from typing import Any
 
 import httpx
 
@@ -96,7 +97,7 @@ class GoogleMaps:
     def _leg(self, origin: Point, destination: Point) -> list[Route]:
         """Ask Google Routes for alternatives between two points."""
 
-        def waypoint(point: Point) -> dict:
+        def waypoint(point: Point) -> dict[str, Any]:
             return {"location": {"latLng": {"latitude": point.lat, "longitude": point.lon}}}
 
         response = self.client.post(

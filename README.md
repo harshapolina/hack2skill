@@ -6,7 +6,8 @@
 ![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-blue)
 ![Lint: ruff](https://img.shields.io/badge/lint-ruff%20strict-informational)
 ![Types: mypy](https://img.shields.io/badge/types-mypy-informational)
-![Tests: 120+](https://img.shields.io/badge/tests-120%2B%20offline-success)
+![Tests: 190+](https://img.shields.io/badge/tests-190%2B%20offline-success)
+![WCAG 2.1 AA](https://img.shields.io/badge/a11y-WCAG%202.1%20AA%20checked-success)
 
 | | |
 |---|---|
@@ -73,7 +74,7 @@ Every plan carries one reasoning card per agent (inputs, numbered steps, output 
 | Track delivery to handoff | Live GPS from a signed driver link, then an operator-confirmed handoff that frees the vehicle once | `api/field.py`, `services/local_store.py`, `services/cloud.py` | `tests/integration/test_live_field.py::test_operator_handoff_records_delivery_once`, `tests/contract/test_stores.py::test_handoff_releases_the_vehicle_and_is_idempotent` |
 | Multi-agent workflow, explained | Every plan carries one reasoning card per agent and a delivery log per order | `agents/explain.py`, `agents/adk_runtime.py` | `tests/integration/test_auth_and_reasoning.py::test_every_agent_explains_its_work_and_orders_keep_a_delivery_log`, `tests/unit/test_google_agents.py::test_adk_parallel_agent_runs_monitoring_tools_concurrently` |
 
-The full mapping, with the API endpoint and dashboard page for each clause, is in [docs/PROBLEM_ALIGNMENT.md](docs/PROBLEM_ALIGNMENT.md). Sequence diagrams for each workflow are in [docs/workflows/](docs/workflows/), and every agent's inputs, outputs, model and tests are in [AGENTS.md](AGENTS.md). `tests/unit/test_alignment_docs.py` fails if any file or test named in these documents stops existing.
+The full mapping, with the API endpoint and dashboard page for each clause, is in [docs/PROBLEM_ALIGNMENT.md](docs/PROBLEM_ALIGNMENT.md). Layers, the order lifecycle, algorithm costs and design decisions are in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the threat model is in [SECURITY.md](SECURITY.md). Sequence diagrams for each workflow are in [docs/workflows/](docs/workflows/), and every agent's inputs, outputs, model and tests are in [AGENTS.md](AGENTS.md). `tests/unit/test_alignment_docs.py` fails if any file or test named in these documents stops existing.
 
 ## 4. Architecture
 
@@ -183,9 +184,9 @@ api/             FastAPI app (main), routes, mission workflow, auth, sessions an
 core/            Pure rules: models, matching, hazards, safety gates, quantities, region, limits, config, seed
 services/        Providers: Google Maps/Weather/Routes, Firestore + Pub/Sub, public APIs, SQLite store, accounts, Gemini
 web/             Dashboard (index.html, js/ split by concern, styles.css) and the driver GPS page
-tools/           build_standalone.py and the in-browser agents used by the single-file demo
+tools/           build_standalone.py, the in-browser agents for the single-file demo, and smoke.py for deployments
 tests/           unit · contract · integration · api · eval · frontend (all offline)
-docs/            Problem alignment and one sequence diagram per workflow
+docs/            Problem alignment, architecture, and one sequence diagram per workflow
 data/seed.json   Seeded Hyderabad depots, fleet and demo shelters
 dist/            Generated single-file demo (served by Vercel)
 ```
@@ -201,15 +202,18 @@ python -m ruff format --check .   # one formatter for the whole repository
 python -m mypy                    # every application module
 python -m pytest --cov            # all suites, offline, branch coverage of core/ agents/ services/ api/
 npm ci && npm run lint && npm test
+python tools/smoke.py http://127.0.0.1:8090   # against any running server, including a deployment
 ```
 
 | Gate | What it enforces |
 |---|---|
 | `ruff` (lint) | Docstrings on every public function, full type annotations, McCabe complexity ≤ 10, ≤ 6 arguments, no magic numbers, security (`S`), bug-prone patterns (`B`), pytest style, performance and modern-Python rules |
 | `ruff format` | One code style everywhere (`pyproject.toml`) |
-| `mypy` | Static types across `core`, `agents`, `services`, `api`; typed weather readings (`WeatherReading`) and geocoded places (`Place`) instead of loose dicts |
+| `mypy` | Strict flags (no untyped or partially typed functions, no bare generics, no `Any` returns, unreachable code reported) across `core`, `agents`, `services`, `api`; typed weather readings (`WeatherReading`) and geocoded places (`Place`) instead of loose dicts |
 | ESLint | Complexity ≤ 15, depth ≤ 3, ≤ 4 parameters, ≤ 60 lines per function, `eqeqeq`, no unused variables on the browser code |
 | Coverage | Branch coverage of all four Python packages, `fail_under = 80` |
+| Accessibility | `tests/unit/test_accessibility.py`: accessible names for every control, resolvable ARIA references, captioned tables, heading order, live regions, focus and reduced-motion styles, and WCAG AA contrast for every colour token |
+| Smoke | CI starts the real server and runs `tools/smoke.py`: health, security headers, 413/415/422 guards, no leaked internals, and a full seven-agent demo plan |
 | Pre-commit | `.pre-commit-config.yaml` runs ruff, the formatter, mypy and file hygiene before each commit |
 
 | Suite | What it proves |
@@ -219,6 +223,7 @@ npm ci && npm run lint && npm test
 | `tests/api/test_every_route.py` | Every endpoint for anonymous 401, lower-role 403, unknown fields 422, out-of-range 422, missing records 404, 415, 413, rate limiting, and no leaked secrets or stack traces |
 | `tests/integration/` | The full request → approval → delivery pipeline, flood re-routing, sign-in, roles, autopilot, keyless live mode and driver GPS |
 | `tests/frontend/` | The dashboard sends the session cookie and never a stored key, pauses polling in hidden or signed-out tabs and gates features by role; the in-browser agents match the server's seed data, quantities and matching |
+| `tests/unit/test_accessibility.py`, `tests/unit/test_smoke.py` | Static WCAG checks on both pages, and the smoke checker against a stand-in server that drops a header, leaks a stack trace or skips approval |
 | `tests/eval/` | Deterministic demand evaluations; `adk eval tests/eval/demand_eval tests/eval/demand.evalset.json` runs the credentialed ADK version |
 
 ## 10. How ReliefNet meets each evaluation criterion
@@ -232,7 +237,7 @@ npm ci && npm run lint && npm test
 
 ### Security
 
-Every API call except sign-in needs a signed-in account with the right role (see section 7). `api/security.py` signs sessions with HMAC, revokes tokens on sign-out, uses constant-time key checks and bounded per-client rate limiting. `services/accounts.py` stores scrypt hashes, does equal work for unknown emails so timing does not reveal accounts, and locks accounts after repeated failures. The strict Content Security Policy (`default-src 'self'`) blocks inline scripts and styles, and the dashboard builds all text with `textContent`. `api/main.py` applies request-size limits and security headers: non-JSON POSTs get 415 (a CSRF defence), bodies over 32 KB get 413, and responses carry `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy`, `Permissions-Policy` and HSTS on HTTPS. Driver links are HMAC-signed, scoped to one vehicle and expire after eight hours. A Gemini key entered in the dashboard stays in memory only. Approvals verify the mission revision and run the safety checks before `services/cloud.py` commits stock and vehicle state. `agents/demand_agent.py` treats reports as untrusted and requires a schema.
+The full threat model, with the code and test behind each control, is in [SECURITY.md](SECURITY.md). Every API call except sign-in needs a signed-in account with the right role (see section 7). `api/security.py` signs sessions with HMAC, revokes tokens on sign-out, uses constant-time key checks and bounded per-client rate limiting. `services/accounts.py` stores scrypt hashes, does equal work for unknown emails so timing does not reveal accounts, and locks accounts after repeated failures. The strict Content Security Policy (`default-src 'self'`) blocks inline scripts and styles, and the dashboard builds all text with `textContent`. `api/main.py` applies request-size limits and security headers: non-JSON POSTs get 415 (a CSRF defence), bodies over 32 KB get 413, and responses carry `X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy`, `Permissions-Policy` and HSTS on HTTPS. Driver links are HMAC-signed, scoped to one vehicle and expire after eight hours. A Gemini key entered in the dashboard stays in memory only. Approvals verify the mission revision and run the safety checks before `services/cloud.py` commits stock and vehicle state. `agents/demand_agent.py` treats reports as untrusted and requires a schema.
 
 ### Efficiency
 
@@ -244,7 +249,7 @@ See section 9: unit, contract, API, integration, frontend and evaluation suites,
 
 ### Accessibility
 
-`web/index.html` includes landmarks, a skip link, labelled controls (including the sign-in form and the supply chips, which are real checkboxes), `aria-current` on the active page, focus moved to the main region on navigation, a progress bar with ARIA values, an assertive alerts region, a polite activity region, and a delivery table as a text alternative to the map. `web/styles.css` provides visible focus, responsive layout, and reduced-motion styles. Status text and symbols accompany colors.
+`web/index.html` includes landmarks, a skip link, labelled controls (including the sign-in form and the supply chips, which are real checkboxes), `aria-current` on the active page, focus moved to the main region on navigation, a progress bar with ARIA values, an assertive alerts region, a polite activity region, and a delivery table as a text alternative to the map. `web/styles.css` provides visible focus, responsive layout, and reduced-motion styles. Status text and symbols accompany colors, and every text colour token meets WCAG 2.1 AA contrast (4.5:1) against its background. `tests/unit/test_accessibility.py` checks all of this on every push.
 
 ### Problem Statement Alignment
 

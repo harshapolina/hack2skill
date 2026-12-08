@@ -46,7 +46,8 @@ class AccountStore:
     def count(self) -> int:
         """Return how many accounts exist."""
         with self.lock:
-            return self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+            total: int = self.db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        return total
 
     def create(self, email: str, name: str, role: Role, password: str) -> UserView:
         """Create an account; raises ValueError for duplicates or weak passwords."""

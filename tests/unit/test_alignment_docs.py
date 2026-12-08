@@ -8,7 +8,9 @@ ROOT = Path(__file__).resolve().parents[2]
 DOCUMENTS = [
     ROOT / "README.md",
     ROOT / "AGENTS.md",
+    ROOT / "SECURITY.md",
     ROOT / "docs" / "PROBLEM_ALIGNMENT.md",
+    ROOT / "docs" / "ARCHITECTURE.md",
     *sorted((ROOT / "docs" / "workflows").glob("*.md")),
 ]
 REFERENCE = re.compile(r"`((?:agents|api|core|services|tests|tools|web)/[\w./-]+?)(?:::(\w+))?`")

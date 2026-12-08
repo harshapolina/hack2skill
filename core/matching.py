@@ -27,7 +27,7 @@ class Score:
         """Total metres: vehicle to depot, then depot to shelter."""
         return self.to_depot + self.to_shelter
 
-    def rank(self) -> tuple:
+    def rank(self) -> tuple[bool, float, float, str, str]:
         """Prefer the shortest trip that completes the request, else the largest partial load."""
         return (
             not self.completes,

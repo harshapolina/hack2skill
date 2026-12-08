@@ -39,6 +39,13 @@ jobs:
         run: python -m mypy
       - name: Tests with coverage
         run: python -m pytest --cov --cov-report=term-missing
+      - name: Smoke test a running server
+        env:
+          USE_MOCKS: "true"
+          RELIEFNET_OFFLINE: "1"
+        run: |
+          python -m uvicorn api.main:app --host 127.0.0.1 --port 8090 --no-access-log &
+          python tools/smoke.py http://127.0.0.1:8090 --wait 30
 
   dashboard:
     name: Dashboard (JavaScript)

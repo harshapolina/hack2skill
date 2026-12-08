@@ -9,6 +9,7 @@ from collections import defaultdict, deque
 from hmac import compare_digest
 from threading import Lock
 from time import monotonic, time
+from typing import Any
 
 from fastapi import HTTPException, Request, Response
 
@@ -46,7 +47,7 @@ class Sessions:
         body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
         return body + "." + self._sign(body.encode())
 
-    def read(self, token: str) -> dict | None:
+    def read(self, token: str) -> dict[str, Any] | None:
         """Return the payload of a valid, unexpired, unrevoked token."""
         body, _, signature = token.partition(".")
         if not body or not compare_digest(signature, self._sign(body.encode())):

@@ -97,7 +97,7 @@ class Mission:
 def lookup(request: Request, key: str) -> Mission:
     """Read an in-process mission or return a missing-mission response."""
     with request.app.state.lock:
-        mission = request.app.state.missions.get(key)
+        mission: Mission | None = request.app.state.missions.get(key)
     if not mission:
         raise HTTPException(404, "Mission not found. Start a new mission.")
     return mission
@@ -205,6 +205,7 @@ async def _explain(request: Request, mission: Mission) -> str:
         for row in mission.orders
     ]
     try:
+        engine: str
         mission.explanation, engine = await request.app.state.reasoning.explain_traced(facts)
         return engine.replace("Rule-based parser", "Rule-based summary")
     except Exception:

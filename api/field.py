@@ -63,7 +63,8 @@ def live_only(request: Request) -> Providers:
     """Return live providers or reject the field operation."""
     if request.app.state.settings.mocks:
         raise HTTPException(409, "Live providers are not enabled. Start keyless live mode or configure Google Cloud.")
-    return request.app.state.providers
+    providers: Providers = request.app.state.providers
+    return providers
 
 
 def field_store(providers: Providers) -> FieldStore:

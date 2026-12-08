@@ -1,0 +1,34 @@
+# Security
+
+ReliefNet moves real stock and real vehicles, so the security model starts from one rule: **nothing changes state unless a person with the right role, or Autopilot under the same checks, approves it, and the store re-checks it inside a transaction.** Language models read and explain; they never authorise.
+
+## Reporting a vulnerability
+
+Please use GitHub's private vulnerability reporting (**Security → Report a vulnerability**) on this repository rather than a public issue. Include the endpoint, the request you sent and what you expected to happen.
+
+## Threats and controls
+
+Each control names the code that enforces it and a test that fails if it stops working.
+
+| Threat | Control | Code | Test |
+|---|---|---|---|
+| Unauthenticated or under-privileged calls | Every API route except sign-in checks the caller's role on the server; Viewer < Operator < Admin. Each request re-reads the account, so a role change or deletion applies at once | `api/security.py`, `api/routes.py`, `api/auth.py` | `tests/api/test_every_route.py::test_protected_routes_refuse_anonymous_callers`, `tests/api/test_every_route.py::test_roles_below_the_requirement_get_403` |
+| Password theft and guessing | Salted scrypt hashes (N=2¹⁴); 10+ characters mixing letters and digits; five failures lock the account for five minutes; one generic error, and the same hashing work for unknown emails so timing does not reveal which accounts exist | `services/accounts.py` | `tests/unit/test_accounts_and_sessions.py::test_repeated_failures_lock_the_account_even_for_the_right_password`, `tests/unit/test_accounts_and_sessions.py::test_unknown_emails_and_wrong_passwords_get_the_same_message`, `tests/integration/test_auth_and_reasoning.py::test_passwords_are_hashed` |
+| Session hijacking and forgery | HMAC-SHA256 signed tokens in an `HttpOnly`, `SameSite=Strict` cookie (`Secure` on HTTPS), eight-hour expiry, server-side revocation on sign-out; the dashboard never stores a key in the browser | `api/security.py`, `web/js/core.js` | `tests/unit/test_accounts_and_sessions.py::test_session_tokens_are_signed_expire_and_can_be_revoked`, `tests/integration/test_auth_and_reasoning.py::test_sign_out_revokes_the_token` |
+| Cross-site request forgery | Every `POST` must be `application/json` (a cross-site HTML form cannot send it) on top of the `SameSite=Strict` cookie | `api/main.py` (`rejected`) | `tests/api/test_every_route.py::test_cross_site_form_posts_are_refused` |
+| Malformed or hostile input | Pydantic models with `extra="forbid"`, length and range limits on every field; control characters stripped from field reports; locations outside the service area refused | `core/models.py`, `api/routes.py` (`printable`), `core/region.py` | `tests/api/test_every_route.py::test_unknown_fields_are_rejected`, `tests/api/test_every_route.py::test_out_of_range_values_are_rejected` |
+| Abuse and resource exhaustion | 32 KB body limit (413); per-client rolling rate limit with a cap on tracked clients (429); bounded mission store with a two-hour expiry; bounded caches for weather, geocoding and public APIs | `api/main.py`, `api/security.py` (`RateLimit`), `api/missions.py`, `services/maps.py`, `services/public_data.py` | `tests/api/test_every_route.py::test_oversized_bodies_are_refused`, `tests/api/test_every_route.py::test_clients_are_rate_limited` |
+| Prompt injection through field reports | Reports are treated as untrusted data in every Gemini instruction; Gemini output must pass the same Pydantic schema as the rule parser or the rule parser takes over; LLMs cannot approve, dispatch or change stock | `agents/demand_agent.py`, `services/reasoning.py`, `agents/dispatch_agent.py` | `tests/unit/test_google_agents.py::test_gemini_rest_rejects_answers_outside_the_schema`, `tests/unit/test_agents.py::test_rule_based_parser_reads_people_items_and_priority` |
+| Unsafe or stale dispatch | Approval must name the plan revision the operator reviewed (409 otherwise); the safety gate re-checks stock, capacity and hazards; the store transaction re-checks that the vehicle and depot did not change; commits and handoffs are idempotent | `api/routes.py`, `core/safety.py`, `services/local_store.py`, `services/cloud.py` | `tests/contract/test_stores.py::test_orders_are_refused_when_stock_or_records_changed`, `tests/unit/test_rules.py::test_confirm_unchanged_refuses_records_that_moved_on` |
+| Forged driver positions | Driver links are HMAC-signed, scoped to one vehicle and expire after one shift; readings older than 90 s or from a clock more than 15 s ahead are refused; older readings never overwrite newer ones | `api/field.py`, `services/local_store.py`, `services/cloud.py` | `tests/integration/test_live_field.py::test_live_setup_requires_operator_and_links_vehicle`, `tests/contract/test_stores.py::test_older_gps_readings_are_ignored` |
+| Automation key misuse | Operator and Scheduler keys are separate, compared in constant time, and live mode refuses to start with an operator key under 24 characters | `api/security.py`, `core/config.py` | `tests/api/test_every_route.py::test_automation_keys_are_checked` |
+| Information disclosure | Clients get short generic errors; provider details and stack traces stay on the server; logs record events, never report text, passwords or keys; a Gemini key entered by an admin stays in memory only | `api/routes.py`, `api/auth.py`, `api/main.py` | `tests/api/test_every_route.py::test_no_response_leaks_secrets_hashes_or_stack_traces` |
+| Cross-site scripting, clickjacking, sniffing | Content Security Policy `default-src 'self'` with no inline script; all dashboard text set with `textContent`; `X-Frame-Options: DENY`, `frame-ancestors 'none'`, `nosniff`, `Cross-Origin-Opener-Policy`, `Permissions-Policy`, HSTS on HTTPS; API responses are never cached | `api/main.py`, `web/js/core.js` | `tests/integration/test_pipeline.py::test_permissions_validation_headers_and_rate_limit` |
+| Secret leakage | Server keys come from the environment or Secret Manager; `.env` files are git-ignored; the browser Maps key is a separate, referrer-restricted key | `core/config.py`, `.env.example`, `cloudbuild.yaml` | `tests/unit/test_planning_updates.py::test_cloud_configuration_and_browser_contract` |
+| Container and pipeline | The image runs as an unprivileged user; CI has read-only repository permissions; development tools are pinned | `Dockerfile`, `.github/workflows/ci.yml`, `requirements-dev.txt` | CI |
+
+## Known limits
+
+- Mission views live in one server process; approved live orders, positions, hazards and the outbox persist in Firestore or SQLite.
+- Browser GPS is a device-reported reading, not proof of identity or delivery; the operator confirms each handoff.
+- Keyless live mode sends addresses to public geocoders; do not use it for confidential locations.
