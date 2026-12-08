@@ -365,6 +365,10 @@ select.role{min-height:34px;padding:.25rem .5rem;width:auto}
 .autopilot input:checked+.track::after{transform:translateX(18px)}
 .autopilot input:focus-visible+.track{outline:3px solid #93c5fd;outline-offset:2px}
 .autopilot b{color:#fff}.autopilot small{color:#b6c8d8;display:block;font-size:.8rem}
+/* Let grid columns shrink and long place names truncate instead of widening the page */
+.grid-2>*,.grid-plan>*,.stack>*,.content,main{min-width:0}
+.wx{min-width:0}
+.wx-left>div{min-width:0;overflow:hidden}
 
 </style>
   </head>
