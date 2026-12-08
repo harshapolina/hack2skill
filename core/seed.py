@@ -1,10 +1,13 @@
+"""Seeded Hyderabad demo: shelters, depots, fleet, scripted routes and the bridge flood."""
+
 import json
 from pathlib import Path
 
-from .models import Hazard, Point, ReliefRequest, Route, Vehicle, Warehouse
+from .models import Assignment, Hazard, Point, ReliefRequest, Route, Vehicle, Warehouse
 
 
-def point(lat, lon):
+def point(lat: float, lon: float) -> Point:
+    """Build a point from latitude and longitude."""
     return Point(lat=lat, lon=lon)
 
 
@@ -18,21 +21,28 @@ FLOOD = Hazard(id="bridge-flood", center=point(17.45, 78.398), radius_m=600,
 SEED = json.loads((Path(__file__).resolve().parents[1] / "data" / "seed.json").read_text(encoding="utf8"))
 
 
-def scenario():
+def scenario() -> list[ReliefRequest]:
+    """Load the two seeded demo shelters."""
     return [ReliefRequest.model_validate(record) for record in SEED["shelters"]]
 
 
 class DemoProviders:
-    def weather(self, points):
+    """Offline weather, fleet, stock and routes for the deterministic demo."""
+
+    def weather(self, points: list[Point]) -> list[dict]:
+        """Return the same simulated rain watch for every point."""
         return [{"temperature": 26, "condition": "Rain watch", "source": "Simulation"} for _ in points]
 
-    def fleet(self):
+    def fleet(self) -> list[Vehicle]:
+        """Return the seeded Hyderabad fleet."""
         return [Vehicle.model_validate(record) for record in SEED["fleet"]]
 
-    def inventory(self):
+    def inventory(self) -> list[Warehouse]:
+        """Return the seeded Hyderabad depots."""
         return [Warehouse.model_validate(record) for record in SEED["warehouses"]]
 
-    def routes(self, assignment):
+    def routes(self, assignment: Assignment) -> list[Route]:
+        """Return scripted routes; shelter A's fastest route crosses the bridge that floods in the demo."""
         end = assignment.request.location
         if end == A:
             paths = [([point(17.45, 78.398)], 840, 4900),

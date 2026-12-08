@@ -4,6 +4,7 @@ import asyncio
 import json
 import logging
 import os
+from abc import ABC, abstractmethod
 from importlib.util import find_spec
 from typing import Protocol
 
@@ -20,6 +21,8 @@ RULES_ENGINE = "Rule-based parser"
 
 
 class Reasoning(Protocol):
+    """Anything that can read a report into demand and explain a plan."""
+
     engine: str
 
     async def extract(self, text: str) -> ExtractedDemand:
@@ -31,9 +34,18 @@ class Reasoning(Protocol):
         ...
 
 
-class Traced:
-    """Report which engine produced each answer."""
+class Traced(ABC):
+    """A reasoning engine that also reports which engine produced each answer."""
+
     engine = RULES_ENGINE
+
+    @abstractmethod
+    async def extract(self, text: str) -> ExtractedDemand:
+        """Extract typed relief demand from an untrusted field report."""
+
+    @abstractmethod
+    async def explain(self, facts: list[dict]) -> str:
+        """Explain typed plan facts without altering the orders."""
 
     async def extract_traced(self, text: str) -> tuple[ExtractedDemand, str]:
         """Extract demand and name the engine that did it."""
@@ -47,7 +59,7 @@ class Traced:
 class RealReasoning(Traced):
     """Gemini through Google's Agent Development Kit (ADK)."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.engine = os.getenv("GEMINI_DEMAND_MODEL", "gemini-2.5-flash") + " via Google ADK"
 
     async def extract(self, text: str) -> ExtractedDemand:
@@ -66,7 +78,7 @@ class RealReasoning(Traced):
 class GeminiRestReasoning(Traced):
     """Gemini through the Generative Language REST API, used when the ADK package is not installed."""
 
-    def __init__(self, key: str, client: httpx.AsyncClient | None = None):
+    def __init__(self, key: str, client: httpx.AsyncClient | None = None) -> None:
         self.key = key
         self.model = os.getenv("GEMINI_DEMAND_MODEL", "gemini-2.5-flash")
         self.engine = self.model + " (Gemini API)"
@@ -121,7 +133,7 @@ class MockReasoning(Traced):
 class FallbackReasoning(Traced):
     """Try Gemini first; on any failure use the rules so the operator is never blocked."""
 
-    def __init__(self, primary: Traced, fallback: Traced):
+    def __init__(self, primary: Traced, fallback: Traced) -> None:
         self.primary, self.fallback = primary, fallback
         self.engine = primary.engine
 

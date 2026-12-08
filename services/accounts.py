@@ -32,7 +32,7 @@ def password_problem(password: str) -> str | None:
 class AccountStore:
     """SQLite-backed accounts. One shared connection guarded by a lock keeps ':memory:' usable."""
 
-    def __init__(self, path: str = ":memory:"):
+    def __init__(self, path: str = ":memory:") -> None:
         self.db = sqlite3.connect(path, check_same_thread=False)
         self.lock = Lock()
         with self.lock, self.db:
@@ -84,7 +84,10 @@ class AccountStore:
             changed = self.db.execute("UPDATE users SET role=? WHERE email=?", (role, email.casefold())).rowcount
         if not changed:
             raise KeyError(email)
-        return self.get(email)
+        user = self.get(email)
+        if user is None:
+            raise KeyError(email)
+        return user
 
     def delete(self, email: str) -> None:
         """Remove an account."""

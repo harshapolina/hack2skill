@@ -1,3 +1,5 @@
+"""Sessions, roles and rate limiting: signed cookies, constant-time key checks and per-client limits."""
+
 import base64
 import hashlib
 import hmac
@@ -10,6 +12,7 @@ from time import monotonic, time
 
 from fastapi import HTTPException, Request, Response
 
+from core.limits import RATE_LIMIT_CLIENTS
 from core.models import ROLES, UserView
 
 SESSION_COOKIE = "reliefnet_session"
@@ -21,7 +24,7 @@ OPEN_ACCESS_USER = UserView(email="team@reliefnet.local", name="Operations team"
 class Sessions:
     """Stateless HMAC-signed session tokens with server-side revocation on sign-out."""
 
-    def __init__(self, secret: str | None = None):
+    def __init__(self, secret: str | None = None) -> None:
         self.secret = (secret or secrets.token_urlsafe(32)).encode()
         self.revoked: dict[str, int] = {}
         self.lock = Lock()
@@ -102,9 +105,11 @@ def require_key(request: Request, scheduler: bool = False, role: str = "operator
 
 
 class RateLimit:
-    def __init__(self, maximum: int = 80):
+    """Rolling one-minute request limit per client, with a cap on how many clients are tracked."""
+
+    def __init__(self, maximum: int = 80) -> None:
         self.maximum = maximum
-        self.clients = defaultdict(deque)
+        self.clients: defaultdict[str, deque[float]] = defaultdict(deque)
         self.lock = Lock()
 
     def allow(self, client: str) -> bool:
@@ -117,7 +122,7 @@ class RateLimit:
                     samples.popleft()
                 if not samples:
                     del self.clients[key]
-            if client not in self.clients and len(self.clients) >= 2048:
+            if client not in self.clients and len(self.clients) >= RATE_LIMIT_CLIENTS:
                 return False
             samples = self.clients[client]
             if len(samples) >= self.maximum:

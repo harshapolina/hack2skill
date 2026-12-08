@@ -1,3 +1,5 @@
+"""The final safety gate every order passes before dispatch, whether a person or autopilot approves it."""
+
 from .hazards import intersects
 from .models import Hazard, Order
 

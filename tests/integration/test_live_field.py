@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from agents.coordinator import build_plan
 from api.field import signature
 from api.main import create_app
-from api.routes import Mission
+from api.missions import Mission
 from core.config import Settings
 from core.models import Point
 from core.seed import scenario
@@ -24,7 +24,7 @@ def client(monkeypatch):
             "address": address, "point": Point(lat=17.46, lon=78.42)
         }),
         weather=lambda points: [{"temperature": 28, "condition": "Cloudy", "source": "Google Weather API"}],
-        fleet=lambda: [], inventory=lambda: [],
+        fleet=list, inventory=list,
     )
     monkeypatch.setattr("api.main.Providers", lambda *args: provider)
     return TestClient(create_app(Settings(False, KEY["X-Operator-Key"], "test-scheduler", "test", ""))), operations

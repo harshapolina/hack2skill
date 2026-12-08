@@ -2,6 +2,7 @@
 
 import logging
 import re
+from http import HTTPStatus
 from typing import Any
 
 import httpx
@@ -89,6 +90,8 @@ def delete_user(request: Request, email: str) -> dict[str, bool]:
 
 
 class GeminiKey(Model):
+    """A Gemini API key to switch the reasoning engine on; empty switches back to rules."""
+
     key: str = Field(default="", max_length=200)
 
 
@@ -97,7 +100,7 @@ async def gemini_accepts(reasoning: GeminiRestReasoning) -> bool:
     url = GEMINI_REST.format(model=reasoning.model).removesuffix(":generateContent")
     async with httpx.AsyncClient(timeout=10) as client:
         response = await client.get(url, headers={"x-goog-api-key": reasoning.key})
-    return response.status_code == 200
+    return response.status_code == HTTPStatus.OK
 
 
 @router.post("/ai/gemini")

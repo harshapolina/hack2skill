@@ -1,13 +1,18 @@
+"""Google Cloud persistence: Firestore records and the Pub/Sub dispatch outbox."""
+
 from time import time
 from typing import Any
 
 from core.hazards import distance
+from core.limits import VEHICLE_DRIFT_M, gps_is_fresh
 from core.matching import reserve_stock
 from core.models import Hazard, Order, Point, Vehicle, Warehouse
 
 
 class FirestoreOperations:
-    def __init__(self, project):
+    """Firestore-backed fleet, stock, hazards and orders, with every dispatch committed in one transaction."""
+
+    def __init__(self, project: str) -> None:
         from google.cloud import firestore
         self.firestore = firestore
         self.db = firestore.Client(project=project)
@@ -63,7 +68,7 @@ class FirestoreOperations:
         pending = self.db.collection("vehicle_registrations").document(identifier)
 
         @self.firestore.transactional
-        def write(transaction):
+        def write(transaction: Any) -> None:
             existing = active.get(transaction=transaction).to_dict()
             if existing:
                 if observed <= (existing.get("updated_at") or 0):
@@ -88,7 +93,7 @@ class FirestoreOperations:
         outbox = self.db.collection("dispatch_outbox").document(order.id)
 
         @self.firestore.transactional
-        def write(transaction):
+        def write(transaction: Any) -> None:
             if target.get(transaction=transaction).exists:
                 return
             depot_record = warehouse.get(transaction=transaction).to_dict()
@@ -98,8 +103,8 @@ class FirestoreOperations:
             actual = Vehicle.model_validate(vehicle_record)
             planned = order.assignment.vehicle
             if (not actual.available or actual.capacity < sum(order.assignment.items.values())
-                    or actual.updated_at is None or not 0 <= int(time()) - actual.updated_at <= 900
-                    or distance(actual.location, planned.location) > 100):
+                    or not gps_is_fresh(actual.updated_at, time())
+                    or distance(actual.location, planned.location) > VEHICLE_DRIFT_M):
                 raise ValueError("Vehicle changed. Replan before approval.")
             if Warehouse.model_validate(depot_record).location != order.assignment.warehouse.location:
                 raise ValueError("Warehouse location changed. Replan before approval.")
@@ -121,7 +126,7 @@ class FirestoreOperations:
         vehicle = self.db.collection("fleet").document(order.assignment.vehicle.id)
 
         @self.firestore.transactional
-        def write(transaction):
+        def write(transaction: Any) -> None:
             stored = target.get(transaction=transaction).to_dict()
             if not stored:
                 raise ValueError("No committed live order was found.")

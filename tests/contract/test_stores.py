@@ -10,7 +10,7 @@ from types import ModuleType
 
 import pytest
 
-from core.models import Assignment, Hazard, Order, Point, ReliefRequest, Vehicle, Warehouse
+from core.models import Assignment, Hazard, Order, Point, ReliefRequest, Warehouse
 
 DEPOT = Point(lat=17.40, lon=78.50)
 SHELTER = Point(lat=17.42, lon=78.52)
@@ -64,7 +64,7 @@ class Query:
     def __init__(self, rows, field=None, value=None, size=None):
         self.rows, self.field, self.value, self.size = rows, field, value, size
 
-    def where(self, filter):  # noqa: A002 - mirrors the Firestore keyword
+    def where(self, filter):
         return Query(self.rows, filter.field, filter.value)
 
     def limit(self, size):

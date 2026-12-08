@@ -1,3 +1,5 @@
+"""Inventory agent: which depots near the shelter hold the requested supplies."""
+
 from core.models import ReliefRequest, Warehouse
 from core.region import nearby_depots
 from services.providers import Providers

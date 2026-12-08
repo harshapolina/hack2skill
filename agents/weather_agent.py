@@ -1,3 +1,5 @@
+"""Weather & Hazard agent: current conditions per shelter, and advisory zones for severe rain or storms."""
+
 from time import time
 
 from core.models import Hazard, Point, ReliefRequest

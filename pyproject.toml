@@ -11,15 +11,50 @@ omit = []
 [tool.coverage.report]
 fail_under = 80
 show_missing = true
+exclude_also = ['@abstractmethod', 'if TYPE_CHECKING:', '\.\.\.$']
+
+[tool.mypy]
+python_version = "3.11"
+files = ["core", "agents", "services", "api", "run_public.py", "tools/build_standalone.py"]
+explicit_package_bases = true
+ignore_missing_imports = true  # Google SDKs are optional extras
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+strict_equality = true
 
 [tool.ruff]
 target-version = "py311"
-line-length = 110
+line-length = 120
 extend-exclude = ["dist"]
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B", "UP", "SIM", "S", "C90", "I"]
-ignore = ["E501", "S101", "UP006", "UP035"]
+# Strict set: docstrings, type annotations, named constants, complexity and bug-prone patterns.
+select = ["E", "F", "W", "B", "UP", "SIM", "S", "C90", "I", "D", "ANN", "PL", "RET", "PTH", "N", "PIE", "RUF", "ERA",
+          "T20", "C4"]
+ignore = [
+    "E501",     # line length is checked by the formatter at 120
+    "S101",     # assert is how pytest checks
+    "UP006", "UP035",
+    "D203", "D213", "D107",  # one docstring style; __init__ is described by its class docstring
+    "PLC0415",  # Google SDKs are optional: imported lazily so keyless and demo modes run without them
+    "ANN401",   # Any only at optional third-party SDK boundaries (ADK agents, Firestore transactions)
+]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 10
+
+[tool.ruff.lint.pylint]
+max-args = 6
+max-positional-args = 6
+max-branches = 12
+max-statements = 50
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["D", "ANN", "PLR2004", "PLR0913", "PLR0917", "PT", "S105", "S106", "N", "ARG", "PLW0108"]
+"tools/**" = ["T201"]
+"run_public.py" = ["T201"]
 
 [tool.black]
 target-version = ["py311"]

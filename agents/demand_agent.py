@@ -1,3 +1,5 @@
+"""Demand agent: reads an untrusted field report into typed people, supplies and priority."""
+
 import re
 from typing import Any
 

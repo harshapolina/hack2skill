@@ -1,3 +1,5 @@
+"""FastAPI application: request limits, security headers, compression, static dashboard and JSON logging."""
+
 import json
 import logging
 import os
@@ -103,6 +105,8 @@ def create_app(settings: Settings | None = None, maximum: int = 80) -> FastAPI:
 
 
 class JsonLog(logging.Formatter):
+    """One JSON object per line, in the shape Cloud Logging reads (severity + message)."""
+
     def format(self, record: logging.LogRecord) -> str:
         """Format an application log entry as structured JSON."""
         return json.dumps({"severity": record.levelname, "message": record.getMessage()})

@@ -1,3 +1,5 @@
+"""Dispatch agent: commits an approved order (stock, vehicle, outbox) only after the safety gate passes."""
+
 from core.models import Hazard, Order
 from core.safety import check
 from services.store import Store

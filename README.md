@@ -131,7 +131,7 @@ The request, hazard and tick endpoints in `api/routes.py` show all five verbs. W
 | Maps Weather API | Current site conditions and severe-weather advisory input in `services/maps.py`. |
 | Routes API | Alternative road polylines for pickup and delivery legs. Hazard rejection remains in `core/hazards.py`. |
 | Geocoding API | Resolve typed shelter addresses with bounded caching in `services/geocoding.py`. |
-| Maps JavaScript API | Live overlays in `web/app.js`. The offline map uses local geometry. |
+| Maps JavaScript API | Live overlays in `web/js/map.js`. The offline map uses local geometry. |
 | Firestore | Inventory, vehicle snapshots, transactional stock and order commitment, and durable outbox in `services/cloud.py`. |
 | Pub/Sub | Emit approved order IDs from the outbox. Subscribers should deduplicate by order ID. |
 | Secret Manager | Mount server keys as environment variables on Cloud Run. |

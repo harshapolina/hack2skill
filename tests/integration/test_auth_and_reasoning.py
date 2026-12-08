@@ -6,7 +6,7 @@ from core.config import Settings
 from services.accounts import AccountStore
 from services.reasoning import RULES_ENGINE, FallbackReasoning, MockReasoning
 
-PASSWORD = "ReliefNet-2026"  # noqa: S105 - demo account
+PASSWORD = "ReliefNet-2026"
 AGENTS = ["Coordinator", "Demand", "Weather & Hazard", "Inventory", "Fleet", "Route", "Dispatch"]
 
 

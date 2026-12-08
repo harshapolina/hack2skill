@@ -1,17 +1,23 @@
+"""Dispatch events: approved orders are published from a durable outbox, so a crash never loses or duplicates one."""
+
 import os
-from typing import Protocol
+from typing import Any, Protocol
 
 
 class Events(Protocol):
+    """Anything that can publish approved orders to downstream systems."""
+
     def flush(self) -> int:
         """Flush queued dispatch events and return the number sent."""
         ...
 
 
 class MockEvents:
-    def __init__(self, store):
+    """Record which demo orders would have been published."""
+
+    def __init__(self, store: Any) -> None:
         self.store = store
-        self.published = set()
+        self.published: set[str] = set()
 
     def flush(self) -> int:
         """Flush queued dispatch events and return the number sent."""
@@ -22,7 +28,9 @@ class MockEvents:
 
 
 class RealEvents:
-    def __init__(self, store):
+    """Publish approved orders from the Firestore outbox to Pub/Sub."""
+
+    def __init__(self, store: Any) -> None:
         self.store = store
 
     def flush(self) -> int:

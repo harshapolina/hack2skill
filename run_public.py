@@ -4,6 +4,8 @@ from os import environ
 from pathlib import Path
 from secrets import token_urlsafe
 
+from core.limits import MIN_SECRET_LENGTH, MIN_SESSION_SECRET_LENGTH
+
 ADMIN_EMAIL = "admin@reliefnet.local"
 
 
@@ -21,11 +23,12 @@ def ensure_secrets(settings: Path) -> dict[str, str]:
     return {**values, **additions}
 
 
-def main():
+def main() -> None:
+    """Create any missing secrets, then serve keyless live mode on localhost with sign-in on."""
     import uvicorn
 
     values = ensure_secrets(Path(__file__).with_name(".env.public"))
-    if len(values["OPERATOR_KEY"]) < 24 or len(values["SESSION_SECRET"]) < 32:
+    if len(values["OPERATOR_KEY"]) < MIN_SECRET_LENGTH or len(values["SESSION_SECRET"]) < MIN_SESSION_SECRET_LENGTH:
         raise SystemExit("OPERATOR_KEY and SESSION_SECRET in .env.public must be long private values.")
     environ.setdefault("REQUIRE_SIGN_IN", "true")  # real field records and driver links need accounts
     environ.update(USE_MOCKS="false", LIVE_PROVIDER="public", OPERATOR_KEY=values["OPERATOR_KEY"],

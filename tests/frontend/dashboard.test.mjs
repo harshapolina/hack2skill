@@ -3,7 +3,10 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createContext, runInContext } from 'node:vm';
 
-const code = readFileSync(new URL('../../web/app.js', import.meta.url), 'utf8').replace(/\ninitialize\(\);\s*$/, '');
+// The dashboard is a set of plain scripts sharing globals, loaded in the order index.html lists them.
+const web = new URL('../../web/', import.meta.url);
+const parts = [...readFileSync(new URL('index.html', web), 'utf8').matchAll(/<script defer src="\/assets\/(js\/[a-z]+\.js)">/g)];
+const code = parts.map(([, path]) => readFileSync(new URL(path, web), 'utf8')).join('\n').replace(/\ninitialize\(\);\s*$/, '');
 
 function harness(fetch) {
   const timers = [];

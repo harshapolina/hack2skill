@@ -371,7 +371,7 @@ select.role{min-height:34px;padding:.25rem .5rem;width:auto}
 .wx-left>div{min-width:0;overflow:hidden}
 
 </style>
-  </head>
+</head>
 <body>
   <a class="skip" href="#main">Skip to main content</a>
 
@@ -624,6 +624,9 @@ select.role{min-height:34px;padding:.25rem .5rem;width:auto}
   </div>
 <script>
 const ReliefLocal = (() => {
+'use strict';
+// Standalone part 1: the seeded Hyderabad register (depots, fleet, demo shelters), planning constants and shared state.
+
 const seed = {
   depots: [
     { id: 'west', name: 'Gachibowli relief depot', location: { lat: 17.44, lon: 78.38 }, stock: { Water: 440, 'Food packs': 320, Blankets: 100, 'Hygiene kits': 100, Medicine: 160 } },
@@ -717,6 +720,15 @@ function nearbyDepots(target) {
   return close.length ? close : ranked;
 }
 
+const km = meters => (meters / 1000).toFixed(1) + ' km';
+const now = () => Math.floor(Date.now() / 1000);
+const units = items => Object.values(items).reduce((sum, value) => sum + value, 0);
+const manifest = items => Object.entries(items).map(([item, count]) => count + ' ' + item).join(', ');
+
+'use strict';
+// Standalone part 2: live public services (Open-Meteo weather, OSRM roads, Nominatim / Open-Meteo geocoding),
+// each with an offline fallback so the page keeps working when a service is unreachable.
+
 async function fetchJSON(url, timeout = 9000) {
   const response = await fetch(url, { signal: AbortSignal.timeout(timeout) });
   if (!response.ok) throw Error('HTTP ' + response.status);
@@ -803,133 +815,205 @@ function landmark(address) {
   return found ? { name: found[0], location: { lat: found[1][0], lon: found[1][1] }, source: 'Built-in landmark list' } : null;
 }
 
-const km = meters => (meters / 1000).toFixed(1) + ' km';
-const now = () => Math.floor(Date.now() / 1000);
-const units = items => Object.values(items).reduce((sum, value) => sum + value, 0);
-const manifest = items => Object.entries(items).map(([item, count]) => count + ' ' + item).join(', ');
+
+async function reverseGeocode(location) {
+  try {
+    const body = await fetchJSON(GEOCODER_URL.replace('/search', '/reverse') + '?format=jsonv2&zoom=17&lat='
+      + location.lat + '&lon=' + location.lon, 7000);
+    return body.display_name ? body.display_name.split(',').slice(0, 3).join(',').trim() : null;
+  } catch {
+    return null;
+  }
+}
+
+'use strict';
+// Standalone part 3: the agents. Demand reads the report, Inventory/Fleet match stock and vehicles,
+// Route plans roads, and every agent writes a reasoning card the dashboard shows.
+
+/** Rank vehicle × depot pairs: the nearest pair that completes the request, else the largest partial load. */
+function rankPairs({ fleet, depots, needed, trialStock }, shelter) {
+  const outstanding = units(needed);
+  const pairs = fleet.flatMap(vehicle => depots.map(depot => {
+    const possible = Math.min(vehicle.capacity, Object.entries(needed)
+      .reduce((sum, [item, amount]) => sum + Math.min(amount, trialStock[depot.id][item] ?? 0), 0));
+    const toDepot = distance(vehicle.location, depot.location);
+    const toShelter = distance(depot.location, shelter);
+    return { vehicle, depot, possible, toDepot, toShelter, trip: toDepot + toShelter, completes: possible >= outstanding };
+  })).filter(pair => pair.possible > 0);
+  pairs.sort((left, right) => (left.completes === right.completes ? 0 : left.completes ? -1 : 1)
+    || (left.completes ? left.trip - right.trip : right.possible - left.possible) || left.trip - right.trip);
+  return pairs;
+}
+
+/** Move as much of the outstanding need as fits into the vehicle from one depot's trial stock. */
+function loadVehicle(needed, stock, capacity) {
+  const items = {};
+  let room = capacity;
+  for (const [item, amount] of Object.entries(needed)) {
+    const take = Math.min(amount, stock[item] ?? 0, room);
+    if (!take) continue;
+    items[item] = take;
+    needed[item] -= take;
+    stock[item] -= take;
+    room -= take;
+  }
+  return items;
+}
+
+function pairReason(chosen, outstanding) {
+  const { vehicle, depot } = chosen;
+  return chosen.completes
+    ? vehicle.id + ' (' + vehicle.capacity + ' units) is ' + km(chosen.toDepot) + ' from ' + depot.name
+      + '; that pairing is the shortest total trip (' + km(chosen.trip) + ') that carries all ' + outstanding + ' units in one run.'
+    : 'No single vehicle can carry all ' + outstanding + ' units, so the largest load (' + chosen.possible
+      + ' units on ' + vehicle.id + ') goes first and the rest is split onto another vehicle.';
+}
+
+const CANDIDATES_SHOWN = 5;
+
+function candidateRows(pairs, chosen) {
+  return pairs.slice(0, CANDIDATES_SHOWN).map(pair => ({
+    vehicle: pair.vehicle.id, capacity: pair.vehicle.capacity, depot: pair.depot.name,
+    to_depot_m: Math.round(pair.toDepot), to_shelter_m: Math.round(pair.toShelter), trip_m: Math.round(pair.trip),
+    load: pair.possible, completes: pair.completes, chosen: pair === chosen
+  }));
+}
+
+/** Plan one request on trial copies of stock and fleet; returns null when it cannot be fully covered. */
+function planRequest(request, free) {
+  const needed = Object.fromEntries(request.items.map(item => [item, quantity(item, request.people)]));
+  const depots = nearbyDepots(request.location).map(row => row.depot);
+  const trial = { fleet: [...free], depots, needed,
+    trialStock: Object.fromEntries(depots.map(depot => [depot.id, { ...depotStock[depot.id] }])) };
+  const assignments = [];
+  while (Object.values(needed).some(Boolean)) {
+    const outstanding = units(needed);
+    const pairs = rankPairs(trial, request.location);
+    if (!pairs.length) return null;
+    const chosen = pairs[0];
+    const items = loadVehicle(needed, trial.trialStock[chosen.depot.id], chosen.vehicle.capacity);
+    trial.fleet.splice(trial.fleet.indexOf(chosen.vehicle), 1);
+    assignments.push({ request, vehicle: chosen.vehicle, warehouse: chosen.depot, items,
+      why: { reason: pairReason(chosen, outstanding), candidates: candidateRows(pairs, chosen), considered: pairs.length } });
+  }
+  return { assignments, fleet: trial.fleet };
+}
 
 function matchRequests(requests) {
   const assignments = [];
   const unmatched = [];
   const free = seed.fleet.filter(vehicle => !busyVehicles.has(vehicle.id));
   for (const request of requests) {
-    const needed = Object.fromEntries(request.items.map(item => [item, quantity(item, request.people)]));
-    const depots = nearbyDepots(request.location).map(row => row.depot);
-    const trialStock = Object.fromEntries(depots.map(depot => [depot.id, { ...depotStock[depot.id] }]));
-    const trialFleet = [...free];
-    const trial = [];
-    while (Object.values(needed).some(Boolean)) {
-      const outstanding = units(needed);
-      const pairs = trialFleet.flatMap(vehicle => depots.map(depot => {
-        const possible = Math.min(vehicle.capacity, Object.entries(needed)
-          .reduce((sum, [item, amount]) => sum + Math.min(amount, trialStock[depot.id][item] ?? 0), 0));
-        const toDepot = distance(vehicle.location, depot.location);
-        const toShelter = distance(depot.location, request.location);
-        return { vehicle, depot, possible, toDepot, toShelter, trip: toDepot + toShelter, completes: possible >= outstanding };
-      })).filter(pair => pair.possible > 0);
-      if (!pairs.length) break;
-      // Nearest pair that completes the request, else the largest partial load.
-      pairs.sort((left, right) => (left.completes === right.completes ? 0 : left.completes ? -1 : 1)
-        || (left.completes ? left.trip - right.trip : right.possible - left.possible) || left.trip - right.trip);
-      const chosen = pairs[0];
-      const { vehicle, depot } = chosen;
-      const items = {};
-      let capacity = vehicle.capacity;
-      for (const [item, amount] of Object.entries(needed)) {
-        const take = Math.min(amount, trialStock[depot.id][item] ?? 0, capacity);
-        if (!take) continue;
-        items[item] = take;
-        needed[item] -= take;
-        trialStock[depot.id][item] -= take;
-        capacity -= take;
-      }
-      trialFleet.splice(trialFleet.indexOf(vehicle), 1);
-      const reason = chosen.completes
-        ? vehicle.id + ' (' + vehicle.capacity + ' units) is ' + km(chosen.toDepot) + ' from ' + depot.name
-          + '; that pairing is the shortest total trip (' + km(chosen.trip) + ') that carries all ' + outstanding + ' units in one run.'
-        : 'No single vehicle can carry all ' + outstanding + ' units, so the largest load (' + chosen.possible
-          + ' units on ' + vehicle.id + ') goes first and the rest is split onto another vehicle.';
-      const candidates = pairs.slice(0, 5).map(pair => ({
-        vehicle: pair.vehicle.id, capacity: pair.vehicle.capacity, depot: pair.depot.name,
-        to_depot_m: Math.round(pair.toDepot), to_shelter_m: Math.round(pair.toShelter), trip_m: Math.round(pair.trip),
-        load: pair.possible, completes: pair.completes, chosen: pair === chosen
-      }));
-      trial.push({ request, vehicle, warehouse: depot, items, why: { reason, candidates, considered: pairs.length } });
-    }
-    if (Object.values(needed).some(Boolean)) { unmatched.push(request.name); continue; }
-    assignments.push(...trial);
-    free.splice(0, free.length, ...trialFleet);
+    const plan = planRequest(request, free);
+    if (!plan) { unmatched.push(request.name); continue; }
+    assignments.push(...plan.assignments);
+    free.splice(0, free.length, ...plan.fleet);
   }
   return { assignments, unmatched };
 }
 
-function agentReasoning({ requests, readings, assignments, orders, unmatched, startedAt, demandEngine, coordinatorEngine }) {
+function quantityRule(item) {
+  if (item === 'Hygiene kits') return '1 per family of ' + PEOPLE_PER_FAMILY;
+  if (item === 'Medicine') return '1 kit per ' + PEOPLE_PER_MEDICINE_KIT + ' people';
+  return (PER_PERSON[item.toLowerCase()] ?? 1) + ' per person';
+}
+
+const coordinatorCard = ({ requests, orders, unmatched, startedAt, coordinatorEngine }) => ({
+  agent: 'Coordinator', role: 'Orchestrates the other agents and owns the final plan.', engine: coordinatorEngine,
+  inputs: [requests.length + ' relief request(s) received at ' + startedAt],
+  steps: [
+    'Started the Weather, Fleet, Inventory and Demand agents at the same time (parallel) instead of one after another.',
+    'Combined their answers and applied the matching rule: nearest depot and vehicle that can carry the whole load in one trip; otherwise the largest load first, then split.',
+    'Asked the Route agent for a road route per assignment and checked it against recorded hazards.',
+    'Kept every order in "Awaiting approval" so a human operator decides before anything moves.',
+    'Asked ' + coordinatorEngine + ' to summarise the plan for the operator.'
+  ],
+  output: orders.length + ' order proposal(s), ' + unmatched.length + ' unmatched request(s).'
+});
+
+const demandCard = ({ requests, demandEngine }) => ({
+  agent: 'Demand', role: 'Turns the field report into exact quantities.', engine: demandEngine,
+  inputs: requests.map(request => request.name + ' · ' + request.people + ' people · ' + request.items.join(', ')),
+  steps: [...requests.flatMap(request => request.notes ?? ['Loaded seeded shelter ' + request.name + '.']),
+    ...requests.flatMap(request => request.items.map(item => request.name + ': ' + item + ' = '
+      + quantity(item, request.people) + ' (' + quantityRule(item) + ')'))],
+  output: requests.map(request => request.name + ': priority ' + request.priority).join('; ')
+});
+
+function weatherLine(reading, request) {
+  return 'Called ' + reading.source + ' for ' + request.name + ': ' + reading.condition
+    + (reading.temperature === null ? '' : ', ' + reading.temperature + ' °C')
+    + (reading.precipitation === undefined ? '' : ', rain ' + reading.precipitation + ' mm') + '.';
+}
+
+const weatherCard = ({ requests, readings }) => ({
+  agent: 'Weather & Hazard', role: 'Reads live conditions and flags dangerous areas.', engine: 'Open-Meteo weather API',
+  inputs: requests.map(request => request.name + ' at ' + request.location.lat.toFixed(4) + ', ' + request.location.lon.toFixed(4)),
+  steps: [...readings.map((reading, index) => weatherLine(reading, requests[index])),
+    readings.some(reading => /heavy|thunder/i.test(reading.condition))
+      ? 'Severe weather detected: routes need extra review before approval.'
+      : 'No severe rain or thunderstorm, so no weather hazard zone was created.'],
+  output: readings.map(reading => reading.condition).join(', ')
+});
+
+function inventoryCard({ requests }) {
   const nearest = nearbyDepots(requests[0].location);
-  const freeFleet = seed.fleet.filter(vehicle => !busyVehicles.has(vehicle.id));
-  const needLines = requests.flatMap(request => request.items.map(item => {
-    const amount = quantity(item, request.people);
-    const rule = item === 'Hygiene kits' ? '1 per family of ' + PEOPLE_PER_FAMILY
-      : item === 'Medicine' ? '1 kit per ' + PEOPLE_PER_MEDICINE_KIT + ' people'
-        : (PER_PERSON[item.toLowerCase()] ?? 1) + ' per person';
-    return request.name + ': ' + item + ' = ' + amount + ' (' + rule + ')';
-  }));
-  return [
-    { agent: 'Coordinator', role: 'Orchestrates the other agents and owns the final plan.', engine: coordinatorEngine,
-      inputs: [requests.length + ' relief request(s) received at ' + startedAt],
-      steps: [
-        'Started the Weather, Fleet, Inventory and Demand agents at the same time (parallel) instead of one after another.',
-        'Combined their answers and applied the matching rule: nearest depot and vehicle that can carry the whole load in one trip; otherwise the largest load first, then split.',
-        'Asked the Route agent for a road route per assignment and checked it against recorded hazards.',
-        'Kept every order in "Awaiting approval" so a human operator decides before anything moves.',
-        'Asked ' + coordinatorEngine + ' to summarise the plan for the operator.'
-      ],
-      output: orders.length + ' order proposal(s), ' + unmatched.length + ' unmatched request(s).' },
-    { agent: 'Demand', role: 'Turns the field report into exact quantities.', engine: demandEngine,
-      inputs: requests.map(request => request.name + ' · ' + request.people + ' people · ' + request.items.join(', ')),
-      steps: [...requests.flatMap(request => request.notes ?? ['Loaded seeded shelter ' + request.name + '.']), ...needLines],
-      output: requests.map(request => request.name + ': priority ' + request.priority).join('; ') },
-    { agent: 'Weather & Hazard', role: 'Reads live conditions and flags dangerous areas.', engine: 'Open-Meteo weather API',
-      inputs: requests.map(request => request.name + ' at ' + request.location.lat.toFixed(4) + ', ' + request.location.lon.toFixed(4)),
-      steps: readings.map((reading, index) => 'Called ' + reading.source + ' for ' + requests[index].name + ': '
-        + reading.condition + (reading.temperature === null ? '' : ', ' + reading.temperature + ' °C')
-        + (reading.precipitation === undefined ? '' : ', rain ' + reading.precipitation + ' mm') + '.')
-        .concat(readings.some(reading => /heavy|thunder/i.test(reading.condition))
-          ? ['Severe weather detected: routes need extra review before approval.']
-          : ['No severe rain or thunderstorm, so no weather hazard zone was created.']),
-      output: readings.map(reading => reading.condition).join(', ') },
-    { agent: 'Inventory', role: 'Finds the stocked depots closest to the shelter.', engine: 'Deterministic tool',
-      inputs: [seed.depots.length + ' Hyderabad depots in the register'],
-      steps: [
-        'Measured the distance from ' + requests[0].name + ' to every depot.',
-        'Kept depots within ' + km(NEARBY_DEPOT_RADIUS_M) + ' (falls back to all depots if none is that close).',
-        ...nearest.slice(0, 4).map(row => row.depot.name + ': ' + km(row.meters) + ' away · stock '
-          + requests[0].items.map(item => item + ' ' + (depotStock[row.depot.id][item] ?? 0)).join(', '))
-      ],
-      output: 'Nearest: ' + nearest.slice(0, 3).map(row => row.depot.name + ' ' + km(row.meters)).join(', ') },
-    { agent: 'Fleet', role: 'Tracks which vehicles are free and how much they carry.', engine: 'Deterministic tool',
-      inputs: [seed.fleet.length + ' vehicles registered, ' + busyVehicles.size + ' busy on deliveries'],
-      steps: [
-        'Excluded vehicles already out on a delivery.',
-        'Free vehicles: ' + freeFleet.map(vehicle => vehicle.id + ' (' + vehicle.capacity + ')').join(', ') + '.',
-        ...assignments.map(row => 'Picked ' + row.vehicle.id + ' for ' + row.request.name + ': ' + row.why.reason)
-      ],
-      output: assignments.map(row => row.vehicle.id + ' → ' + row.request.name).join('; ') || 'No vehicle assigned.' },
-    { agent: 'Route', role: 'Plans the safest road route for each truck.', engine: [...new Set(orders.map(order => order.route.source === 'Simulation' ? 'Scripted demo route'
-        : order.route.source.startsWith('OSRM') ? 'OSRM routing API' : order.route.source))].join(' + ') || 'OSRM routing API',
-      inputs: assignments.map(row => row.vehicle.id + ': vehicle → ' + row.warehouse.name + ' → ' + row.request.name),
-      steps: orders.flatMap(order => [
-        order.assignment.vehicle.id + ': ' + order.route.source + ' returned ' + km(order.route.meters) + ', about '
-          + Math.ceil(order.route.seconds / 60) + ' min.',
-        order.route.source === 'Straight-line estimate' ? 'Road service unreachable, so distance is a straight line × ' + ROAD_DETOUR_FACTOR + ' at 25 km/h.'
-          : 'Checked the route against recorded hazard zones: none intersect.'
-      ]),
-      output: orders.length + ' route(s) ready for review.' },
-    { agent: 'Dispatch', role: 'Commits stock and sends the truck only after approval.', engine: 'Deterministic tool',
-      inputs: [orders.length + ' order proposal(s)'],
-      steps: ['Waiting for the operator to approve each order.',
-        'On approval it reserves the depot stock, marks the vehicle busy and starts tracking the delivery.'],
-      output: 'Approval queue prepared.' }
-  ];
+  return {
+    agent: 'Inventory', role: 'Finds the stocked depots closest to the shelter.', engine: 'Deterministic tool',
+    inputs: [seed.depots.length + ' Hyderabad depots in the register'],
+    steps: [
+      'Measured the distance from ' + requests[0].name + ' to every depot.',
+      'Kept depots within ' + km(NEARBY_DEPOT_RADIUS_M) + ' (falls back to all depots if none is that close).',
+      ...nearest.slice(0, 4).map(row => row.depot.name + ': ' + km(row.meters) + ' away · stock '
+        + requests[0].items.map(item => item + ' ' + (depotStock[row.depot.id][item] ?? 0)).join(', '))
+    ],
+    output: 'Nearest: ' + nearest.slice(0, 3).map(row => row.depot.name + ' ' + km(row.meters)).join(', ')
+  };
+}
+
+const fleetCard = ({ assignments }) => ({
+  agent: 'Fleet', role: 'Tracks which vehicles are free and how much they carry.', engine: 'Deterministic tool',
+  inputs: [seed.fleet.length + ' vehicles registered, ' + busyVehicles.size + ' busy on deliveries'],
+  steps: [
+    'Excluded vehicles already out on a delivery.',
+    'Free vehicles: ' + seed.fleet.filter(vehicle => !busyVehicles.has(vehicle.id))
+      .map(vehicle => vehicle.id + ' (' + vehicle.capacity + ')').join(', ') + '.',
+    ...assignments.map(row => 'Picked ' + row.vehicle.id + ' for ' + row.request.name + ': ' + row.why.reason)
+  ],
+  output: assignments.map(row => row.vehicle.id + ' → ' + row.request.name).join('; ') || 'No vehicle assigned.'
+});
+
+function routeEngine(source) {
+  if (source === 'Simulation') return 'Scripted demo route';
+  return source.startsWith('OSRM') ? 'OSRM routing API' : source;
+}
+
+const routeCard = ({ assignments, orders }) => ({
+  agent: 'Route', role: 'Plans the safest road route for each truck.',
+  engine: [...new Set(orders.map(order => routeEngine(order.route.source)))].join(' + ') || 'OSRM routing API',
+  inputs: assignments.map(row => row.vehicle.id + ': vehicle → ' + row.warehouse.name + ' → ' + row.request.name),
+  steps: orders.flatMap(order => [
+    order.assignment.vehicle.id + ': ' + order.route.source + ' returned ' + km(order.route.meters) + ', about '
+      + Math.ceil(order.route.seconds / 60) + ' min.',
+    order.route.source === 'Straight-line estimate' ? 'Road service unreachable, so distance is a straight line × ' + ROAD_DETOUR_FACTOR + ' at 25 km/h.'
+      : 'Checked the route against recorded hazard zones: none intersect.'
+  ]),
+  output: orders.length + ' route(s) ready for review.'
+});
+
+const dispatchCard = ({ orders }) => ({
+  agent: 'Dispatch', role: 'Commits stock and sends the truck only after approval.', engine: 'Deterministic tool',
+  inputs: [orders.length + ' order proposal(s)'],
+  steps: ['Waiting for the operator to approve each order.',
+    'On approval it reserves the depot stock, marks the vehicle busy and starts tracking the delivery.'],
+  output: 'Approval queue prepared.'
+});
+
+const REASONING_CARDS = [coordinatorCard, demandCard, weatherCard, inventoryCard, fleetCard, routeCard, dispatchCard];
+
+/** One reasoning card per agent, in pipeline order, built from the facts of this plan. */
+function agentReasoning(facts) {
+  return REASONING_CARDS.map(card => card(facts));
 }
 
 async function makeMission(requests, demandEngine = 'Seeded scenario') {
@@ -969,51 +1053,77 @@ async function makeMission(requests, demandEngine = 'Seeded scenario') {
   };
 }
 
-async function parseReport({ text, location, location_label: locationLabel, address }) {
-  const lower = text.toLowerCase();
-  const ai = await geminiDemand(text);
-  const peopleMatch = /\b(\d{1,6})\s*(?:people|persons|residents|families)\b/.exec(lower);
-  const people = ai?.people ?? Number(peopleMatch?.[1]);
-  const found = Object.entries(catalog).filter(([phrase]) => lower.includes(phrase));
-  const items = ai?.items ?? found.map(([, name]) => name);
-  if (!Number.isSafeInteger(people) || people < 1 || people > 100000 || !items.length) {
-    throw Error('Enter a report like: 40 people need water and food, or pick a preset.');
-  }
-  const urgentWord = /critical|trapped|injur/.exec(lower)?.[0] ?? /flood|urgent/.exec(lower)?.[0];
-  const priority = ai?.priority ?? (/critical|trapped|injur/.test(lower) ? 'CRITICAL' : /flood|urgent/.test(lower) ? 'HIGH' : 'MEDIUM');
-  const notes = ai ? ['Read the report with ' + ai.engine + ', treating it as untrusted data; the answer was checked against the supply catalog.',
-    'Headcount → ' + people + ' people.', 'Supplies requested: ' + items.join(', ') + '.', 'Priority ' + priority + '.'] : [
+const HEADCOUNT = /\b(\d{1,6})\s*(?:people|persons|residents|families)\b/;
+const CRITICAL_WORDS = /critical|trapped|injur/;
+const URGENT_WORDS = /flood|urgent/;
+const MAX_PEOPLE = 100000;
+
+function rulePriority(lower) {
+  if (CRITICAL_WORDS.test(lower)) return 'CRITICAL';
+  return URGENT_WORDS.test(lower) ? 'HIGH' : 'MEDIUM';
+}
+
+function aiNotes(ai, { people, items, priority }) {
+  return ['Read the report with ' + ai.engine + ', treating it as untrusted data; the answer was checked against the supply catalog.',
+    'Headcount → ' + people + ' people.', 'Supplies requested: ' + items.join(', ') + '.', 'Priority ' + priority + '.'];
+}
+
+function ruleNotes(lower, { people, priority, peopleMatch, found }) {
+  const urgentWord = CRITICAL_WORDS.exec(lower)?.[0] ?? URGENT_WORDS.exec(lower)?.[0];
+  return [
     'Read the report with the rule-based parser' + (geminiError ? ' (Gemini unavailable: ' + geminiError + ')' : '') + ', treating it as untrusted data.',
     'Read headcount "' + (peopleMatch?.[0] ?? people) + '" → ' + people + ' people.',
     'Matched supply words: ' + found.map(([phrase, name]) => '"' + phrase + '" → ' + name).join(', ') + '.',
     urgentWord ? 'Found "' + urgentWord + '", so priority is ' + priority + '.' : 'No urgency words, so priority is MEDIUM.'
   ];
-  let place;
-  if (location) {
-    if (!inHyderabad(location)) throw Error('This device is outside the Hyderabad service area. Type a Hyderabad address instead.');
-    const street = await reverseGeocode(location);
-    place = { name: (street || locationLabel || 'Exact location ' + location.lat.toFixed(4) + ', ' + location.lon.toFixed(4)).slice(0, 60), location };
-    notes.push('Used the device GPS position ' + location.lat.toFixed(5) + ', ' + location.lon.toFixed(5) + ' as the shelter location.');
-  } else {
-    const typed = address || Object.keys(KNOWN_PLACES).find(name => lower.includes(name));
-    if (!typed) throw Error('Click Use my exact location or type a Hyderabad shelter address.');
-    place = await geocode(typed);
-    notes.push('Looked up "' + typed + '" with ' + (place.source ?? 'the demo shelter list') + ' → '
-      + place.location.lat.toFixed(4) + ', ' + place.location.lon.toFixed(4) + '.');
-  }
-  return { id: place.scriptedId ?? 'req-' + ++requestSequence, name: place.name, location: place.location,
-    people, items, priority, notes, engine: ai?.engine ?? (geminiError ? 'Rule-based parser (Gemini unavailable)' : 'Rule-based parser') };
 }
 
-async function reverseGeocode(location) {
-  try {
-    const body = await fetchJSON(GEOCODER_URL.replace('/search', '/reverse') + '?format=jsonv2&zoom=17&lat='
-      + location.lat + '&lon=' + location.lon, 7000);
-    return body.display_name ? body.display_name.split(',').slice(0, 3).join(',').trim() : null;
-  } catch {
-    return null;
-  }
+function demandEngineName(ai) {
+  if (ai) return ai.engine;
+  return geminiError ? 'Rule-based parser (Gemini unavailable)' : 'Rule-based parser';
 }
+
+/** Demand agent: Gemini when a key is set, else the rule-based parser; either answer is validated the same way. */
+async function readDemand(text) {
+  const lower = text.toLowerCase();
+  const ai = await geminiDemand(text);
+  const peopleMatch = HEADCOUNT.exec(lower);
+  const found = Object.entries(catalog).filter(([phrase]) => lower.includes(phrase));
+  const demand = { people: ai?.people ?? Number(peopleMatch?.[1]), items: ai?.items ?? found.map(([, name]) => name),
+    priority: ai?.priority ?? rulePriority(lower) };
+  if (!Number.isSafeInteger(demand.people) || demand.people < 1 || demand.people > MAX_PEOPLE || !demand.items.length) {
+    throw Error('Enter a report like: 40 people need water and food, or pick a preset.');
+  }
+  const notes = ai ? aiNotes(ai, demand) : ruleNotes(lower, { ...demand, peopleMatch, found });
+  return { ...demand, notes, engine: demandEngineName(ai) };
+}
+
+async function placeFromDevice(location, locationLabel, notes) {
+  if (!inHyderabad(location)) throw Error('This device is outside the Hyderabad service area. Type a Hyderabad address instead.');
+  const street = await reverseGeocode(location);
+  notes.push('Used the device GPS position ' + location.lat.toFixed(5) + ', ' + location.lon.toFixed(5) + ' as the shelter location.');
+  return { name: (street || locationLabel || 'Exact location ' + location.lat.toFixed(4) + ', ' + location.lon.toFixed(4)).slice(0, 60), location };
+}
+
+async function placeFromAddress(typed, notes) {
+  if (!typed) throw Error('Click Use my exact location or type a Hyderabad shelter address.');
+  const place = await geocode(typed);
+  notes.push('Looked up "' + typed + '" with ' + (place.source ?? 'the demo shelter list') + ' → '
+    + place.location.lat.toFixed(4) + ', ' + place.location.lon.toFixed(4) + '.');
+  return place;
+}
+
+/** Turn a field report into a relief request: quantities from the Demand agent, location from GPS or an address. */
+async function parseReport({ text, location, location_label: locationLabel, address }) {
+  const demand = await readDemand(text);
+  const place = location
+    ? await placeFromDevice(location, locationLabel, demand.notes)
+    : await placeFromAddress(address || Object.keys(KNOWN_PLACES).find(name => text.toLowerCase().includes(name)), demand.notes);
+  return { id: place.scriptedId ?? 'req-' + ++requestSequence, name: place.name, location: place.location, ...demand };
+}
+
+'use strict';
+// Standalone part 4: what happens after planning: the flood drill re-route, approvals and delivery progress.
 
 const DELIVERY_STAGES = [
   [.25, order => 'Loaded at ' + order.assignment.warehouse.name + ' and left the depot.'],
@@ -1021,74 +1131,108 @@ const DELIVERY_STAGES = [
   [.75, order => 'Approaching ' + order.assignment.request.name + '.'],
   [1, order => 'Arrived. ' + manifest(order.assignment.items) + ' handed over; ' + order.assignment.vehicle.id + ' is free again.']
 ];
+const PROGRESS_STEP = .25;
+const ACTIVE = ['awaiting_approval', 'dispatched'];
 
 function releaseVehicle(order) {
   busyVehicles.delete(order.assignment.vehicle.id);
 }
 
-async function api(path, body) {
-  if (path === '/api/demo') localMission = await makeMission(seed.requests);
-  else if (path === '/api/requests') { const parsed = await parseReport(body); localMission = await makeMission([parsed], parsed.engine); }
-  else if (path === '/api/simulate/flood') {
-    if (!localMission.hazards.length) {
-      localMission.hazards = [seed.hazard];
-      const affected = localMission.orders.filter(order => order.route?.source === 'Simulation'
-        && order.assignment.request.id === 'a' && ['awaiting_approval', 'dispatched'].includes(order.status));
-      localMission.affected = affected.map(order => order.id);
-      for (const order of affected) {
-        order.route = scriptedRoute(order.assignment, 1);
-        order.progress = 0;
-        order.timeline.push({ at: now(), event: 'Bridge flooded. Route agent re-routed around it: now '
-          + km(order.route.meters) + ', about ' + Math.ceil(order.route.seconds / 60) + ' min.' });
-      }
-      localMission.revision++;
-      localMission.alerts.push('Bridge flood recorded · ' + affected.length + ' route(s) re-routed.');
-      localMission.activity.push({ agent: 'Weather & Hazard', detail: 'Recorded the bridge flood polygon.' },
-        { agent: 'Route', detail: affected.length ? 'Re-routed only the orders crossing the bridge.'
-          : 'No current route crosses the bridge. Load the demo mission to see a detour.' });
-      localMission.reasoning.find(row => row.agent === 'Route').steps.push(affected.length
-        ? 'Flood hazard recorded on the bridge: ' + affected.length + ' route(s) crossed it and were switched to the northern detour; other routes untouched.'
-        : 'Flood hazard recorded on the bridge: no current route crosses it.');
-    }
-  } else if (path === '/api/tick') {
-    for (const order of localMission.orders) {
-      if (order.status !== 'dispatched') continue;
-      const before = order.progress;
-      order.progress = Math.min(1, order.progress + .25);
-      const stage = DELIVERY_STAGES.find(([mark]) => before < mark && order.progress >= mark);
-      if (stage) order.timeline.push({ at: now(), event: stage[1](order) });
-      if (order.progress === 1) {
-        order.status = 'delivered';
-        releaseVehicle(order);
-        localMission.activity.push({ agent: 'Dispatch', detail: 'Handoff confirmed at ' + order.assignment.request.name + '.' });
-      }
-    }
-  } else if (path.endsWith('/approve') || path.endsWith('/reject')) {
-    const order = localMission.orders.find(row => row.id === path.split('/').at(-2));
-    if (order?.status !== 'awaiting_approval' || body.revision !== localMission.revision) throw Error('Review the latest proposal.');
-    if (path.endsWith('/approve')) {
-      const stock = depotStock[order.assignment.warehouse.id];
-      if (busyVehicles.has(order.assignment.vehicle.id)) throw Error('This vehicle is already on another delivery.');
-      for (const [item, count] of Object.entries(order.assignment.items)) {
-        if ((stock[item] ?? 0) < count) throw Error('Insufficient stock at ' + order.assignment.warehouse.name + '.');
-      }
-      for (const [item, count] of Object.entries(order.assignment.items)) stock[item] -= count;
-      busyVehicles.add(order.assignment.vehicle.id);
-      order.status = 'dispatched';
-      const approver = session?.email === 'Dispatch autopilot' ? 'Autopilot approved: stock, capacity and hazard checks passed.'
-        : 'Operator approved (' + (session?.email ?? 'operator') + ').';
-      order.timeline.push({ at: now(), event: approver + ' Reserved stock at ' + order.assignment.warehouse.name
-        + ' (' + manifest(order.assignment.items) + ') and ' + order.assignment.vehicle.id + ' dispatched.' });
-      localMission.reasoning.find(row => row.agent === 'Dispatch').steps.push('Approved ' + order.assignment.vehicle.id
-        + ': deducted ' + units(order.assignment.items) + ' units from ' + order.assignment.warehouse.name + '.');
-    } else {
-      order.status = 'rejected';
-      order.timeline.push({ at: now(), event: 'Operator rejected this order (' + (session?.email ?? 'operator') + '). No stock was used.' });
-    }
-    localMission.revision++;
-    localMission.activity.push({ agent: 'Dispatch', detail: order.status === 'dispatched'
-      ? 'Approved and reserved stock at ' + order.assignment.warehouse.name + '.' : 'Operator rejected the order.' });
+function reasoningCard(agent) {
+  return localMission.reasoning.find(row => row.agent === agent);
+}
+
+/** Flood drill: record the bridge hazard once and re-route only the orders that cross it. */
+function recordFlood() {
+  if (localMission.hazards.length) return;
+  localMission.hazards = [seed.hazard];
+  const affected = localMission.orders.filter(order => order.route?.source === 'Simulation'
+    && order.assignment.request.id === 'a' && ACTIVE.includes(order.status));
+  localMission.affected = affected.map(order => order.id);
+  for (const order of affected) {
+    order.route = scriptedRoute(order.assignment, 1);
+    order.progress = 0;
+    order.timeline.push({ at: now(), event: 'Bridge flooded. Route agent re-routed around it: now '
+      + km(order.route.meters) + ', about ' + Math.ceil(order.route.seconds / 60) + ' min.' });
   }
+  localMission.revision++;
+  localMission.alerts.push('Bridge flood recorded · ' + affected.length + ' route(s) re-routed.');
+  localMission.activity.push({ agent: 'Weather & Hazard', detail: 'Recorded the bridge flood polygon.' },
+    { agent: 'Route', detail: affected.length ? 'Re-routed only the orders crossing the bridge.'
+      : 'No current route crosses the bridge. Load the demo mission to see a detour.' });
+  reasoningCard('Route').steps.push(affected.length
+    ? 'Flood hazard recorded on the bridge: ' + affected.length + ' route(s) crossed it and were switched to the northern detour; other routes untouched.'
+    : 'Flood hazard recorded on the bridge: no current route crosses it.');
+}
+
+function advanceOrder(order) {
+  const before = order.progress;
+  order.progress = Math.min(1, order.progress + PROGRESS_STEP);
+  const stage = DELIVERY_STAGES.find(([mark]) => before < mark && order.progress >= mark);
+  if (stage) order.timeline.push({ at: now(), event: stage[1](order) });
+  if (order.progress < 1) return;
+  order.status = 'delivered';
+  releaseVehicle(order);
+  localMission.activity.push({ agent: 'Dispatch', detail: 'Handoff confirmed at ' + order.assignment.request.name + '.' });
+}
+
+/** Delivery clock: move every dispatched order one stage closer to the shelter. */
+function advanceDeliveries() {
+  localMission.orders.filter(order => order.status === 'dispatched').forEach(advanceOrder);
+}
+
+function operatorName() {
+  return session?.email ?? 'operator';
+}
+
+/** Dispatch agent: re-check vehicle and stock, then reserve both; nothing is reserved if any check fails. */
+function approveOrder(order) {
+  const { warehouse, vehicle, items } = order.assignment;
+  const stock = depotStock[warehouse.id];
+  if (busyVehicles.has(vehicle.id)) throw Error('This vehicle is already on another delivery.');
+  if (Object.entries(items).some(([item, count]) => (stock[item] ?? 0) < count)) throw Error('Insufficient stock at ' + warehouse.name + '.');
+  for (const [item, count] of Object.entries(items)) stock[item] -= count;
+  busyVehicles.add(vehicle.id);
+  order.status = 'dispatched';
+  const approver = session?.email === 'Dispatch autopilot' ? 'Autopilot approved: stock, capacity and hazard checks passed.'
+    : 'Operator approved (' + operatorName() + ').';
+  order.timeline.push({ at: now(), event: approver + ' Reserved stock at ' + warehouse.name
+    + ' (' + manifest(items) + ') and ' + vehicle.id + ' dispatched.' });
+  reasoningCard('Dispatch').steps.push('Approved ' + vehicle.id + ': deducted ' + units(items) + ' units from ' + warehouse.name + '.');
+}
+
+function rejectOrder(order) {
+  order.status = 'rejected';
+  order.timeline.push({ at: now(), event: 'Operator rejected this order (' + operatorName() + '). No stock was used.' });
+}
+
+/** Human-in-the-loop decision on one order, refused unless the operator saw the latest revision. */
+function decide(path, body) {
+  const order = localMission.orders.find(row => row.id === path.split('/').at(-2));
+  if (order?.status !== 'awaiting_approval' || body.revision !== localMission.revision) throw Error('Review the latest proposal.');
+  if (path.endsWith('/approve')) approveOrder(order); else rejectOrder(order);
+  localMission.revision++;
+  localMission.activity.push({ agent: 'Dispatch', detail: order.status === 'dispatched'
+    ? 'Approved and reserved stock at ' + order.assignment.warehouse.name + '.' : 'Operator rejected the order.' });
+}
+
+async function planFromReport(body) {
+  const parsed = await parseReport(body);
+  localMission = await makeMission([parsed], parsed.engine);
+}
+
+const MISSION_ACTIONS = {
+  '/api/demo': async () => { localMission = await makeMission(seed.requests); },
+  '/api/requests': planFromReport,
+  '/api/simulate/flood': recordFlood,
+  '/api/tick': advanceDeliveries
+};
+
+/** Mission API used by the standalone dashboard; returns a copy so the page cannot mutate agent state. */
+async function api(path, body) {
+  const action = MISSION_ACTIONS[path];
+  if (action) await action(body);
+  else if (path.endsWith('/approve') || path.endsWith('/reject')) decide(path, body);
   return structuredClone(localMission);
 }
 
@@ -1269,43 +1413,65 @@ async function users(path, body) {
   return { deleted: true };
 }
 
-/** Route a dashboard API call to the in-browser agents. */
+function config() {
+  return { mock: true, public: false, standalone: true, mapKey: '',
+    ...(SIGN_IN ? { demoAccounts: DEMO_ACCOUNTS, demoPassword: DEMO_PASSWORD } : { demoAccounts: [], demoPassword: null }),
+    gemini: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser', signIn: SIGN_IN, autopilot: autopilotOn };
+}
+
+function logout() {
+  session = null;
+  sessionStorage.removeItem('reliefnet.session');
+  return { signed_out: true };
+}
+
+function currentUser() {
+  if (!SIGN_IN) return { user: OPEN_ACCESS_USER };
+  return { user: session && accounts.has(session.email) ? view(accounts.get(session.email)) : null };
+}
+
+function setAutopilot(body) {
+  requireRole('operator');
+  autopilotOn = Boolean(body.enabled);
+  return { autopilot: autopilotOn };
+}
+
+async function plan(body, path) {
+  requireRole('operator');
+  const planned = await api(path, body);
+  return autopilotOn ? autopilotDispatch(planned) : planned;
+}
+
+/** The Gemini key stays in this tab's sessionStorage only; it is never written into the page or sent elsewhere. */
+function setGemini(body) {
+  requireRole('admin');
+  if (body.key) sessionStorage.setItem('reliefnet.gemini', body.key); else sessionStorage.removeItem('reliefnet.gemini');
+  return { engine: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser' };
+}
+
+function currentMission() {
+  requireRole('viewer');
+  return { mission: localMission ? structuredClone(localMission) : null };
+}
+
+const ROUTES = {
+  '/api/config': config,
+  '/api/auth/login': login,
+  '/api/auth/logout': logout,
+  '/api/auth/me': currentUser,
+  '/api/autopilot': setAutopilot,
+  '/api/demo': plan,
+  '/api/requests': plan,
+  '/api/ai/gemini': setGemini,
+  '/api/missions/current': currentMission
+};
+
+/** Route a dashboard API call to the in-browser agents, enforcing the same roles as the server. */
 async function request(path, body) {
   accountsReady ??= seedAccounts();
   await accountsReady;
-  if (path === '/api/config') {
-    return { mock: true, public: false, standalone: true, mapKey: '',
-      ...(SIGN_IN ? { demoAccounts: DEMO_ACCOUNTS, demoPassword: DEMO_PASSWORD } : { demoAccounts: [], demoPassword: null }),
-      gemini: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser', signIn: SIGN_IN, autopilot: autopilotOn };
-  }
-  if (path === '/api/auth/login') return login(body);
-  if (path === '/api/auth/logout') {
-    session = null;
-    sessionStorage.removeItem('reliefnet.session');
-    return { signed_out: true };
-  }
-  if (path === '/api/auth/me' && !SIGN_IN) return { user: OPEN_ACCESS_USER };
-  if (path === '/api/auth/me') return { user: session && accounts.has(session.email) ? view(accounts.get(session.email)) : null };
+  if (Object.hasOwn(ROUTES, path)) return ROUTES[path](body, path);
   if (path.startsWith('/api/users')) return users(path, body);
-  if (path === '/api/autopilot') {
-    requireRole('operator');
-    autopilotOn = Boolean(body.enabled);
-    return { autopilot: autopilotOn };
-  }
-  if (path === '/api/demo' || path === '/api/requests') {
-    requireRole('operator');
-    const planned = await api(path, body);
-    return autopilotOn ? autopilotDispatch(planned) : planned;
-  }
-  if (path === '/api/ai/gemini') {
-    requireRole('admin');
-    if (body.key) sessionStorage.setItem('reliefnet.gemini', body.key); else sessionStorage.removeItem('reliefnet.gemini');
-    return { engine: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser' };
-  }
-  if (path === '/api/missions/current') {
-    requireRole('viewer');
-    return { mission: localMission ? structuredClone(localMission) : null };
-  }
   if (path.startsWith('/api/missions/') && !body) {
     requireRole('viewer');
     return structuredClone(localMission);
@@ -1317,21 +1483,26 @@ async function request(path, body) {
 return { request, geminiKey };
 })();
 
-// ReliefNet dashboard: sign-in, role-aware navigation, mission views and agent reasoning.
+'use strict';
+// Shared state, the API client, notifications and formatting helpers used by every other dashboard script.
+
 const $ = id => document.getElementById(id);
 const write = (id, value) => { $(id).textContent = value; };
 
-/** Build an element: h('p', { class: 'x' }, 'text', child). Text is always set with textContent. */
+/** Apply one property: class, text, CSSOM style, an event handler, or an attribute. */
+function setProp(node, key, value) {
+  if (value === undefined || value === null || value === false) return;
+  if (key === 'class') node.className = value;
+  else if (key === 'text') node.textContent = value;
+  else if (key === 'style') Object.assign(node.style, value); // CSSOM, allowed by the strict CSP
+  else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
+  else node.setAttribute(key, value === true ? '' : value);
+}
+
+/** Build an element: h('p', { class: 'x' }, 'text', child). Text is always set with textContent, never as HTML. */
 function h(tag, props, ...children) {
   const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props ?? {})) {
-    if (value === undefined || value === null || value === false) continue;
-    if (key === 'class') node.className = value;
-    else if (key === 'text') node.textContent = value;
-    else if (key === 'style') Object.assign(node.style, value); // CSSOM, allowed by the strict CSP
-    else if (key.startsWith('on')) node.addEventListener(key.slice(2), value);
-    else node.setAttribute(key, value === true ? '' : value);
-  }
+  for (const [key, value] of Object.entries(props ?? {})) setProp(node, key, value);
   for (const child of children.flat()) {
     if (child === null || child === undefined || child === false) continue;
     node.append(child instanceof Node ? child : document.createTextNode(String(child)));
@@ -1427,6 +1598,9 @@ function pill(status) {
 function emptyRow(columns, message) {
   return h('tr', { class: 'empty' }, h('td', { colspan: columns, text: message }));
 }
+
+'use strict';
+// Rendering: hero banner, approval queue, delivery register, assignments and the agent reasoning cards.
 
 // ---------- Rendering ----------
 
@@ -1664,6 +1838,9 @@ function focusAgent(name) {
   card.classList.add('flash');
 }
 
+'use strict';
+// Operations map: an offline route diagram, or Google Maps overlays when a browser key is configured.
+
 // ---------- Map ----------
 
 const vehiclePoint = order => {
@@ -1679,19 +1856,20 @@ const vehiclePoint = order => {
   return { lat: first.lat + fraction * (second.lat - first.lat), lon: first.lon + fraction * (second.lon - first.lon) };
 };
 
-function drawDiagram(orders, requests) {
+const METRES_PER_DEGREE = 111195;
+const LABEL_MAX = 28;
+
+/** Size the canvas for the device pixel ratio and return its context and CSS size. */
+function setupCanvas() {
   const canvas = $('map'), ctx = canvas.getContext('2d');
   const ratio = window.devicePixelRatio || 1;
   const width = canvas.clientWidth || 900, height = Math.round(width * .52);
   if (canvas.width !== Math.round(width * ratio)) { canvas.width = Math.round(width * ratio); canvas.height = Math.round(height * ratio); }
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-  const warehouses = (simulated() ? mission?.warehouses : fieldData?.warehouses ?? mission?.warehouses) ?? [];
-  const vehicles = simulated() ? [] : fieldData?.vehicles ?? [];
-  const hazards = mission?.hazards ?? [];
-  const points = [
-    ...warehouses.map(row => row.location), ...requests.map(row => row.location), ...vehicles.map(row => row.location),
-    ...orders.flatMap(row => row.route?.path ?? []), ...hazards.flatMap(row => row.polygon ?? [row.center])
-  ];
+  return { ctx, width, height };
+}
+
+function paintBackground({ ctx, width, height }) {
   ctx.clearRect(0, 0, width, height);
   const glow = ctx.createRadialGradient(width * .5, height * .45, 10, width * .5, height * .5, width * .7);
   glow.addColorStop(0, '#10263a'); glow.addColorStop(1, '#08131f');
@@ -1699,54 +1877,104 @@ function drawDiagram(orders, requests) {
   ctx.strokeStyle = 'rgba(148,184,214,.07)'; ctx.lineWidth = 1;
   for (let x = 0; x < width; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
   for (let y = 0; y < height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
+}
+
+/** Collect what the diagram shows: depots, shelters, vehicles, routes and hazards. */
+function diagramData(orders, requests) {
+  const warehouses = (simulated() ? mission?.warehouses : fieldData?.warehouses ?? mission?.warehouses) ?? [];
+  const vehicles = simulated() ? [] : fieldData?.vehicles ?? [];
+  const hazards = mission?.hazards ?? [];
+  const points = [
+    ...warehouses.map(row => row.location), ...requests.map(row => row.location), ...vehicles.map(row => row.location),
+    ...orders.flatMap(row => row.route?.path ?? []), ...hazards.flatMap(row => row.polygon ?? [row.center])
+  ];
+  return { warehouses, vehicles, hazards, points };
+}
+
+/** Fit every point into the canvas and return a lat/lon → pixel function plus the scale. */
+function projection(points, width, height) {
+  const lons = points.map(row => row.lon), lats = points.map(row => row.lat);
+  const minX = Math.min(...lons), maxX = Math.max(...lons), minY = Math.min(...lats), maxY = Math.max(...lats);
+  const scale = Math.min((width - 180) / Math.max(maxX - minX, .001), (height - 120) / Math.max(maxY - minY, .001));
+  const pixel = point => [width / 2 + (point.lon - (minX + maxX) / 2) * scale, height / 2 - (point.lat - (minY + maxY) / 2) * scale];
+  return { pixel, scale };
+}
+
+function tracePath(ctx, pixel, path) {
+  ctx.beginPath();
+  path.forEach((point, i) => i ? ctx.lineTo(...pixel(point)) : ctx.moveTo(...pixel(point)));
+}
+
+function drawHazards(ctx, { pixel, scale }, hazards) {
+  for (const hazard of hazards) {
+    if (hazard.polygon) { tracePath(ctx, pixel, hazard.polygon); ctx.closePath(); }
+    else { ctx.beginPath(); ctx.arc(...pixel(hazard.center), hazard.radius_m / METRES_PER_DEGREE * scale, 0, Math.PI * 2); }
+    ctx.fillStyle = 'rgba(248,113,113,.16)'; ctx.strokeStyle = '#f87171'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+    ctx.shadowColor = '#f87171'; ctx.shadowBlur = 14; ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.shadowBlur = 0;
+  }
+}
+
+/** Draw routes: dashed amber when re-planned around a hazard, green when delivered, teal otherwise. */
+function drawRoutes(ctx, pixel, orders) {
+  for (const order of orders.filter(row => row.route && row.status !== 'rejected')) {
+    const changed = mission.affected.includes(order.id);
+    const color = changed ? '#fbbf24' : order.status === 'delivered' ? '#4ade80' : '#2dd4bf';
+    tracePath(ctx, pixel, order.route.path);
+    ctx.strokeStyle = color + '33'; ctx.lineWidth = 12; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.setLineDash([]); ctx.stroke();
+    tracePath(ctx, pixel, order.route.path);
+    ctx.strokeStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 12;
+    ctx.setLineDash(changed ? [12, 8] : []); ctx.lineWidth = 4; ctx.stroke(); ctx.shadowBlur = 0;
+  }
+  ctx.setLineDash([]);
+}
+
+function markerShape(ctx, [x, y], shape) {
+  ctx.beginPath();
+  if (shape === 'square') ctx.rect(x - 8, y - 8, 16, 16);
+  else if (shape === 'diamond') { ctx.moveTo(x, y - 10); ctx.lineTo(x + 10, y); ctx.lineTo(x, y + 10); ctx.lineTo(x - 10, y); ctx.closePath(); }
+  else ctx.arc(x, y, 9, 0, Math.PI * 2);
+}
+
+function markerLabel(ctx, [x, y], text) {
+  ctx.font = '600 13px Segoe UI, system-ui'; ctx.textAlign = 'center';
+  const label = text.length > LABEL_MAX ? text.slice(0, LABEL_MAX - 1) + '…' : text;
+  const w = ctx.measureText(label).width + 12;
+  ctx.fillStyle = 'rgba(10,24,38,.88)'; ctx.strokeStyle = 'rgba(148,184,214,.3)'; ctx.lineWidth = 1;
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 36, w, 20, 6); else ctx.rect(x - w / 2, y - 36, w, 20);
+  ctx.fill(); ctx.stroke();
+  ctx.fillStyle = '#e2ecf5'; ctx.fillText(label, x, y - 21);
+}
+
+/** Draw one labelled marker: square for depots, circle for shelters, diamond for vehicles. */
+function mark(ctx, xy, { text, shape, color }) {
+  ctx.beginPath(); ctx.arc(xy[0], xy[1], 17, 0, Math.PI * 2); ctx.fillStyle = color + '2e'; ctx.fill();
+  ctx.fillStyle = color; ctx.strokeStyle = '#0a1826'; ctx.lineWidth = 3; ctx.shadowColor = color; ctx.shadowBlur = 16;
+  markerShape(ctx, xy, shape);
+  ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
+  markerLabel(ctx, xy, text);
+}
+
+function drawDiagram(orders, requests) {
+  const canvas = setupCanvas();
+  const { ctx, width, height } = canvas;
+  const { warehouses, vehicles, hazards, points } = diagramData(orders, requests);
+  paintBackground(canvas);
   if (!points.length) {
     ctx.fillStyle = '#8fa7bc'; ctx.font = '600 17px Segoe UI, system-ui'; ctx.textAlign = 'center';
     ctx.fillText('Plan a request to see depots, shelters and routes', width / 2, height / 2);
     return;
   }
-  const minX = Math.min(...points.map(row => row.lon)), maxX = Math.max(...points.map(row => row.lon));
-  const minY = Math.min(...points.map(row => row.lat)), maxY = Math.max(...points.map(row => row.lat));
-  const scale = Math.min((width - 180) / Math.max(maxX - minX, .001), (height - 120) / Math.max(maxY - minY, .001));
-  const pixel = point => [width / 2 + (point.lon - (minX + maxX) / 2) * scale, height / 2 - (point.lat - (minY + maxY) / 2) * scale];
-  const line = path => { ctx.beginPath(); path.forEach((point, i) => i ? ctx.lineTo(...pixel(point)) : ctx.moveTo(...pixel(point))); };
-  for (const hazard of hazards) {
-    if (hazard.polygon) { line(hazard.polygon); ctx.closePath(); }
-    else { ctx.beginPath(); ctx.arc(...pixel(hazard.center), hazard.radius_m / 111195 * scale, 0, Math.PI * 2); }
-    ctx.fillStyle = 'rgba(248,113,113,.16)'; ctx.strokeStyle = '#f87171'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-    ctx.shadowColor = '#f87171'; ctx.shadowBlur = 14; ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.shadowBlur = 0;
-  }
-  for (const order of orders.filter(row => row.route && row.status !== 'rejected')) {
-    const changed = mission.affected.includes(order.id);
-    line(order.route.path);
-    const color = changed ? '#fbbf24' : order.status === 'delivered' ? '#4ade80' : '#2dd4bf';
-    ctx.strokeStyle = color + '33'; ctx.lineWidth = 12; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.setLineDash([]); ctx.stroke();
-    line(order.route.path);
-    ctx.strokeStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 12;
-    ctx.setLineDash(changed ? [12, 8] : []); ctx.lineWidth = 4; ctx.stroke(); ctx.shadowBlur = 0;
-  }
-  ctx.setLineDash([]);
-  function mark(point, text, shape, color) {
-    const [x, y] = pixel(point);
-    ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.fillStyle = color + '2e'; ctx.fill();
-    ctx.fillStyle = color; ctx.strokeStyle = '#0a1826'; ctx.lineWidth = 3; ctx.shadowColor = color; ctx.shadowBlur = 16;
-    ctx.beginPath();
-    if (shape === 'square') ctx.rect(x - 8, y - 8, 16, 16);
-    else if (shape === 'diamond') { ctx.moveTo(x, y - 10); ctx.lineTo(x + 10, y); ctx.lineTo(x, y + 10); ctx.lineTo(x - 10, y); ctx.closePath(); }
-    else ctx.arc(x, y, 9, 0, Math.PI * 2);
-    ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
-    ctx.font = '600 13px Segoe UI, system-ui'; ctx.textAlign = 'center';
-    const label = text.length > 28 ? text.slice(0, 27) + '…' : text;
-    const w = ctx.measureText(label).width + 12;
-    ctx.fillStyle = 'rgba(10,24,38,.88)'; ctx.strokeStyle = 'rgba(148,184,214,.3)'; ctx.lineWidth = 1;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 36, w, 20, 6); else ctx.rect(x - w / 2, y - 36, w, 20);
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#e2ecf5'; ctx.fillText(label, x, y - 21);
-  }
-  warehouses.forEach(row => mark(row.location, row.name, 'square', '#60a5fa'));
-  requests.forEach(row => mark(row.location, row.name, 'circle', '#2dd4bf'));
-  if (simulated()) orders.filter(row => row.status === 'dispatched').forEach(row => mark(vehiclePoint(row), row.assignment.vehicle.id, 'diamond', '#fbbf24'));
-  else vehicles.forEach(row => mark(row.location, row.id, 'diamond', '#fbbf24'));
+  const projected = projection(points, width, height);
+  const at = point => projected.pixel(point);
+  drawHazards(ctx, projected, hazards);
+  drawRoutes(ctx, projected.pixel, orders);
+  warehouses.forEach(row => mark(ctx, at(row.location), { text: row.name, shape: 'square', color: '#60a5fa' }));
+  requests.forEach(row => mark(ctx, at(row.location), { text: row.name, shape: 'circle', color: '#2dd4bf' }));
+  const moving = simulated()
+    ? orders.filter(row => row.status === 'dispatched').map(row => [vehiclePoint(row), row.assignment.vehicle.id])
+    : vehicles.map(row => [row.location, row.id]);
+  moving.forEach(([point, id]) => mark(ctx, at(point), { text: id, shape: 'diamond', color: '#fbbf24' }));
 }
 
 function drawGoogle(orders, requests) {
@@ -1780,6 +2008,9 @@ function drawGoogle(orders, requests) {
   }
   if (!bounds.isEmpty()) map.fitBounds(bounds, 50);
 }
+
+'use strict';
+// Operator actions: approve or reject, build a report, share the device location, field records and users.
 
 // ---------- Actions ----------
 
@@ -1889,6 +2120,9 @@ async function loadUsers() {
   } catch (error) { notify(error.message, true); }
 }
 
+'use strict';
+// Navigation, roles, the Gemini switch and the signed-in session.
+
 // ---------- Navigation and session ----------
 
 function showEngine(engine) {
@@ -1914,9 +2148,14 @@ async function connectGemini() {
   finally { button.classList.remove('busy'); button.disabled = false; }
 }
 
-function showView(name, focus = true) {
-  if (!VIEWS[name] || (VIEW_ROLE[name] && !can(VIEW_ROLE[name])) || (name === 'field' && config.mock)
-    || (name === 'users' && config.signIn === false)) name = 'overview';
+/** Fall back to the Overview when a page does not exist, needs a higher role, or is off in this mode. */
+function allowedView(name) {
+  const hidden = (name === 'field' && config.mock) || (name === 'users' && config.signIn === false);
+  return VIEWS[name] && !(VIEW_ROLE[name] && !can(VIEW_ROLE[name])) && !hidden ? name : 'overview';
+}
+
+function showView(requested, focus = true) {
+  const name = allowedView(requested);
   view = name;
   for (const key of Object.keys(VIEWS)) $('view-' + key).hidden = key !== name;
   for (const link of document.querySelectorAll('#nav a')) {
@@ -1992,9 +2231,13 @@ async function login(email, password) {
   } finally { button.classList.remove('busy'); button.disabled = false; }
 }
 
-function wire() {
-  tickClock();
-  setInterval(tickClock, 30000);
+'use strict';
+// Event wiring: every button, form and switch on the dashboard, grouped by the page it belongs to.
+
+const VEHICLE_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/;
+const CLOCK_REFRESH_MS = 30000;
+
+function wireSession() {
   $('login-form').addEventListener('submit', event => {
     event.preventDefault();
     login($('login-email').value.trim(), $('login-password').value);
@@ -2006,13 +2249,36 @@ function wire() {
     showLogin();
   });
   window.addEventListener('hashchange', () => { if (user) showView(location.hash.slice(1)); });
-  $('demo').addEventListener('click', event => run(() => api('/api/demo', {}), 'Fresh demo mission ready. Review both orders.', false, event.currentTarget));
-  $('flood').addEventListener('click', event => run(async () => {
-    const current = mission;
-    const snapshot = await api('/api/simulate/flood', { mission_id: current?.id ?? null });
-    if (!config.mock && !current?.simulation) previousMission = current;
-    return snapshot;
-  }, config.mock ? 'Flood recorded. Affected routes were re-planned (dashed).' : 'Flood drill active. Live orders are separate.', false, event.currentTarget));
+  $('gemini-key').addEventListener('click', connectGemini);
+}
+
+async function floodDrill() {
+  const current = mission;
+  const snapshot = await api('/api/simulate/flood', { mission_id: current?.id ?? null });
+  if (!config.mock && !current?.simulation) previousMission = current;
+  return snapshot;
+}
+
+async function toggleAutopilot(event) {
+  const enabled = event.currentTarget.checked;
+  try {
+    await api('/api/autopilot', { enabled });
+    config.autopilot = enabled;
+    notify(enabled ? 'Autopilot on: new plans that pass every safety check are dispatched automatically.'
+      : 'Autopilot off: every order waits for your approval.');
+    render();
+  } catch (error) {
+    $('autopilot').checked = !enabled;
+    notify(error.message, true);
+  }
+}
+
+function wireMission() {
+  $('demo').addEventListener('click', event => run(() => api('/api/demo', {}),
+    'Fresh demo mission ready. Review both orders.', false, event.currentTarget));
+  $('flood').addEventListener('click', event => run(floodDrill, config.mock
+    ? 'Flood recorded. Affected routes were re-planned (dashed).'
+    : 'Flood drill active. Live orders are separate.', false, event.currentTarget));
   $('return-live').addEventListener('click', () => {
     if (busy) return;
     mission = previousMission ?? null;
@@ -2020,50 +2286,52 @@ function wire() {
     render();
     notify('Returned to live operations.');
   });
-  $('preset').addEventListener('change', () => {
-    const text = $('preset').value;
-    if (!text) { $('report').value = buildReport(); return; }
-    $('report').value = text;
-    const lower = text.toLowerCase();
-    $('build-people').value = /(\d+) people/.exec(lower)?.[1] ?? $('build-people').value;
-    for (const box of document.querySelectorAll('input[name="supply"]')) box.checked = lower.includes(box.value.split(' ')[0]);
-    $('build-urgency').value = /critical/.test(lower) ? 'Critical, people trapped or injured.' : /urgent/.test(lower) ? 'Urgent.' : '';
-  });
+  $('autopilot').addEventListener('change', toggleAutopilot);
+}
+
+function applyPreset() {
+  const text = $('preset').value;
+  if (!text) { $('report').value = buildReport(); return; }
+  $('report').value = text;
+  const lower = text.toLowerCase();
+  $('build-people').value = /(\d+) people/.exec(lower)?.[1] ?? $('build-people').value;
+  for (const box of document.querySelectorAll('input[name="supply"]')) box.checked = lower.includes(box.value.split(' ')[0]);
+  $('build-urgency').value = /critical/.test(lower) ? 'Critical, people trapped or injured.' : /urgent/.test(lower) ? 'Urgent.' : '';
+}
+
+function reportBody() {
+  if (!$('report').value.trim()) $('report').value = buildReport();
+  const report = { text: $('report').value };
+  if (deviceLocation) return { ...report, location: deviceLocation, location_label: deviceLabel };
+  const address = $('request-address').value.trim();
+  return address ? { ...report, address } : null;
+}
+
+async function submitRequest(event) {
+  event.preventDefault();
+  const report = reportBody();
+  if (!report) { notify('Share your exact location or type a Hyderabad address.', true); $('use-location').focus(); return; }
+  const planned = await run(() => api('/api/requests', report), 'Plan ready. Review the orders before dispatch.', false, $('plan-submit'));
+  if (planned) showPlanResult(planned);
+}
+
+function wirePlanForm() {
+  $('preset').addEventListener('change', applyPreset);
   const fromBuilder = () => { $('preset').value = ''; $('report').value = buildReport(); };
   $('build-people').addEventListener('input', fromBuilder);
   $('build-urgency').addEventListener('change', fromBuilder);
   for (const box of document.querySelectorAll('input[name="supply"]')) box.addEventListener('change', fromBuilder);
   $('use-location').addEventListener('click', locate);
-  $('gemini-key').addEventListener('click', connectGemini);
-  $('autopilot').addEventListener('change', async event => {
-    const enabled = event.currentTarget.checked;
-    try {
-      await api('/api/autopilot', { enabled });
-      config.autopilot = enabled;
-      notify(enabled ? 'Autopilot on: new plans that pass every safety check are dispatched automatically.'
-        : 'Autopilot off: every order waits for your approval.');
-      render();
-    } catch (error) {
-      $('autopilot').checked = !enabled;
-      notify(error.message, true);
-    }
-  });
   $('request-address').addEventListener('input', () => {
     if (!deviceLocation) return;
     deviceLocation = null; deviceLabel = null;
     $('location-status').className = 'muted small';
     write('location-status', 'Using the typed address instead of your exact location.');
   });
-  $('request').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (!$('report').value.trim()) $('report').value = buildReport();
-    const report = { text: $('report').value };
-    if (deviceLocation) { report.location = deviceLocation; report.location_label = deviceLabel; }
-    else if ($('request-address').value.trim()) report.address = $('request-address').value.trim();
-    else { notify('Share your exact location or type a Hyderabad address.', true); $('use-location').focus(); return; }
-    const planned = await run(() => api('/api/requests', report), 'Plan ready. Review the orders before dispatch.', false, $('plan-submit'));
-    if (planned) showPlanResult(planned);
-  });
+  $('request').addEventListener('submit', submitRequest);
+}
+
+function wireUsers() {
   $('user-form').addEventListener('submit', async event => {
     event.preventDefault();
     try {
@@ -2074,58 +2342,84 @@ function wire() {
       loadUsers();
     } catch (error) { notify(error.message, true); }
   });
-  $('depot-form').addEventListener('submit', event => {
-    event.preventDefault();
-    fieldAction(async () => {
-      const form = new FormData($('depot-form'));
-      const stock = Object.create(null);
-      for (const line of form.get('stock').split('\n').filter(value => value.trim())) {
-        const match = /^(.+?):\s*(\d+)\s*$/.exec(line);
-        if (!match || !match[1].trim() || Object.hasOwn(stock, match[1].trim())) throw Error('Enter one unique item per line, e.g. Water: 100.');
-        stock[match[1].trim()] = Number(match[2]);
-      }
-      const result = await api('/api/live/warehouses', { id: form.get('id').trim(), name: form.get('name'), address: form.get('address'), stock });
-      await refreshField();
-      write('field-notice', 'Warehouse saved at ' + result.address + '.');
-    });
-  });
+}
+
+/** Parse "Water: 100" lines into a stock record, refusing duplicates and malformed lines. */
+function parseStock(text) {
+  const stock = Object.create(null);
+  for (const line of text.split('\n').filter(value => value.trim())) {
+    const match = /^(.+?):\s*(\d+)\s*$/.exec(line);
+    if (!match || !match[1].trim() || Object.hasOwn(stock, match[1].trim())) throw Error('Enter one unique item per line, e.g. Water: 100.');
+    stock[match[1].trim()] = Number(match[2]);
+  }
+  return stock;
+}
+
+async function saveDepot() {
+  const form = new FormData($('depot-form'));
+  const result = await api('/api/live/warehouses', { id: form.get('id').trim(), name: form.get('name'),
+    address: form.get('address'), stock: parseStock(form.get('stock')) });
+  await refreshField();
+  write('field-notice', 'Warehouse saved at ' + result.address + '.');
+}
+
+async function linkVehicle(id, capacity, register) {
+  if (!VEHICLE_ID.test(id)) throw Error('Enter a valid vehicle ID.');
+  if (register) await api('/api/live/vehicles', { id, capacity });
+  const result = await api('/api/live/vehicles/' + encodeURIComponent(id) + '/driver-link', {});
+  $('driver-url').value = new URL(result.path, location.origin).href;
+  $('driver-link').hidden = false;
+  write('field-notice', 'Driver link created for ' + id + '. It expires in eight hours.');
+}
+
+async function lookUpLocation(address) {
+  write('location-result', 'Looking up the address and weather…');
+  try {
+    const result = await api('/api/live/location', { address });
+    const temperature = result.weather.temperature === null ? '' : ' · ' + result.weather.temperature + ' °C';
+    write('location-result', result.address + ' · ' + result.weather.condition + temperature + ' · ' + result.weather.source);
+    $('request-address').value = address;
+  } catch (error) {
+    write('location-result', 'Address or weather unavailable.');
+    throw error;
+  }
+}
+
+function wireField() {
+  $('depot-form').addEventListener('submit', event => { event.preventDefault(); fieldAction(saveDepot); });
   $('vehicle-form').addEventListener('submit', event => {
     event.preventDefault();
     const form = new FormData($('vehicle-form'));
-    const id = form.get('id').trim();
-    const actionName = event.submitter?.value;
-    fieldAction(async () => {
-      if (!/^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$/.test(id)) throw Error('Enter a valid vehicle ID.');
-      if (actionName === 'register') await api('/api/live/vehicles', { id, capacity: Number(form.get('capacity')) });
-      const result = await api('/api/live/vehicles/' + encodeURIComponent(id) + '/driver-link', {});
-      $('driver-url').value = new URL(result.path, location.origin).href;
-      $('driver-link').hidden = false;
-      write('field-notice', 'Driver link created for ' + id + '. It expires in eight hours.');
-    });
+    const register = event.submitter?.value === 'register';
+    fieldAction(() => linkVehicle(form.get('id').trim(), Number(form.get('capacity')), register));
   });
   $('location-form').addEventListener('submit', event => {
     event.preventDefault();
     const address = new FormData($('location-form')).get('address');
-    fieldAction(async () => {
-      write('location-result', 'Looking up the address and weather…');
-      try {
-        const result = await api('/api/live/location', { address });
-        const temperature = result.weather.temperature === null ? '' : ' · ' + result.weather.temperature + ' °C';
-        write('location-result', result.address + ' · ' + result.weather.condition + temperature + ' · ' + result.weather.source);
-        $('request-address').value = address;
-      } catch (error) {
-        write('location-result', 'Address or weather unavailable.');
-        throw error;
-      }
-    });
+    fieldAction(() => lookUpLocation(address));
   });
 }
 
-// ---------- Polling (paused while the tab is hidden) ----------
+function wire() {
+  tickClock();
+  setInterval(tickClock, CLOCK_REFRESH_MS);
+  wireSession();
+  wireMission();
+  wirePlanForm();
+  wireUsers();
+  wireField();
+}
+
+'use strict';
+// Start-up and polling. Polling pauses while the tab is hidden, so an idle tab costs nothing.
+
+const FIELD_POLL_MS = 18000;
+const MISSION_POLL_MS = 6000;
+const LIVE_TICK_MS = 60000;
 
 setInterval(() => {
   if (!document.hidden && !config.mock && fieldData && user) fieldAction(refreshField);
-}, 18000);
+}, FIELD_POLL_MS);
 setInterval(() => {
   if (document.hidden || busy || !user) return;
   if (!can('operator')) {
@@ -2135,12 +2429,40 @@ setInterval(() => {
   } else if (mission && !simulated()) {
     run(() => api('/api/missions/' + mission.id), '', true);
   }
-}, 6000);
+}, MISSION_POLL_MS);
 setInterval(() => {
   if (!document.hidden && config.public && mission && !simulated() && !busy && can('operator')) {
     run(() => api('/api/tick', { mission_id: mission.id }), '', true);
   }
-}, 60000);
+}, LIVE_TICK_MS);
+
+/** Offer one-click demo sign-in buttons; the server only sends them when sign-in is on in demo mode. */
+function showDemoAccounts() {
+  if (!config.demoAccounts?.length) return;
+  $('demo-accounts').hidden = false;
+  write('demo-password', config.demoPassword);
+  $('demo-buttons').replaceChildren(...config.demoAccounts.map(account => h('button', { class: 'btn', type: 'button', onclick: () => {
+    $('login-email').value = account.email;
+    $('login-password').value = config.demoPassword;
+    login(account.email, config.demoPassword);
+  } }, h('b', { text: account.name.replace(/\s*\(.*\)$/, '') }), h('span', { class: 'tag', text: account.role }))));
+}
+
+/** Load the Maps JavaScript API only when a browser key is configured; the offline diagram is the default. */
+function loadGoogleMap() {
+  if (!config.mapKey) return;
+  const script = document.createElement('script');
+  window.reliefNetMapReady = () => {
+    map = new google.maps.Map($('google-map'), { center: { lat: 17.44, lng: 78.45 }, zoom: 11, mapTypeControl: false, mapId: config.mapId || 'DEMO_MAP_ID' });
+    $('google-map').hidden = false;
+    $('map').hidden = true;
+    render();
+  };
+  script.async = true;
+  script.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(config.mapKey) + '&libraries=marker&loading=async&callback=reliefNetMapReady';
+  script.onerror = () => notify('Google Maps unavailable. The route diagram and delivery register still work.', true);
+  document.head.append(script);
+}
 
 async function initialize() {
   wire();
@@ -2155,35 +2477,15 @@ async function initialize() {
   write('mode', config.mock ? 'Demo · live weather' : config.public ? 'Live · keyless' : 'Live · Google Cloud');
   showEngine(config.gemini);
   $('autopilot').checked = Boolean(config.autopilot);
-  if (config.demoAccounts?.length) {
-    $('demo-accounts').hidden = false;
-    write('demo-password', config.demoPassword);
-    $('demo-buttons').replaceChildren(...config.demoAccounts.map(account => h('button', { class: 'btn', type: 'button', onclick: () => {
-      $('login-email').value = account.email;
-      $('login-password').value = config.demoPassword;
-      login(account.email, config.demoPassword);
-    } }, h('b', { text: account.name.replace(/\s*\(.*\)$/, '') }), h('span', { class: 'tag', text: account.role }))));
-  }
+  showDemoAccounts();
   if (!config.mock) write('map-caption', config.public ? 'OpenStreetMap roads and device-reported GPS' : 'Route geometry and vehicle locations');
-  if (config.mapKey) {
-    const script = document.createElement('script');
-    window.reliefNetMapReady = () => {
-      map = new google.maps.Map($('google-map'), { center: { lat: 17.44, lng: 78.45 }, zoom: 11, mapTypeControl: false, mapId: config.mapId || 'DEMO_MAP_ID' });
-      $('google-map').hidden = false;
-      $('map').hidden = true;
-      render();
-    };
-    script.async = true;
-    script.src = 'https://maps.googleapis.com/maps/api/js?key=' + encodeURIComponent(config.mapKey) + '&libraries=marker&loading=async&callback=reliefNetMapReady';
-    script.onerror = () => notify('Google Maps unavailable. The route diagram and delivery register still work.', true);
-    document.head.append(script);
-  }
+  loadGoogleMap();
   render();
   const { user: account } = await api('/api/auth/me').catch(() => ({ user: null }));
   if (account) await enterApp(account); else showLogin();
 }
-initialize();
 
+initialize();
 </script>
 </body>
 </html>

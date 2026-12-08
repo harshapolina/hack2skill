@@ -1,11 +1,16 @@
+"""Coordinator agent: runs the monitoring agents in parallel, builds order proposals and re-plans around hazards."""
+
 from concurrent.futures import ThreadPoolExecutor
 from time import time
 from typing import Any, Callable
 from uuid import uuid4
 
+from httpx import HTTPError
+
 from core.hazards import intersects
+from core.limits import gps_is_fresh
 from core.matching import match
-from core.models import Assignment, Hazard, Order, ReliefRequest, Route, Trace
+from core.models import Assignment, Hazard, Order, Point, ReliefRequest, Route, Trace
 from services.providers import Providers
 
 from . import demand_agent as demand
@@ -14,6 +19,9 @@ from . import inventory_agent as inventory
 from . import route_agent as route
 from . import weather_agent as weather
 from .explain import manifest, with_event
+
+PROVIDER_ERRORS = (RuntimeError, ValueError, OSError, HTTPError, KeyError, TypeError)
+"""Expected adapter input and transport failures: the plan holds the order instead of crashing."""
 
 
 def build_agent(model: str) -> Any:
@@ -28,18 +36,22 @@ def build_agent(model: str) -> Any:
 
 def monitoring(provider: Providers, requests: list[ReliefRequest], live: bool) -> dict[str, Callable[[], Any]]:
     """Prepare the independent operational data checks."""
-    def conditions():
+    def conditions() -> dict:
         try:
             return weather.observe(provider, requests)
-        except (RuntimeError, ValueError, OSError) + provider_errors():
+        except PROVIDER_ERRORS:
             return {}
     return {"weather": conditions, "fleet": lambda: fleet.available_vehicles(provider, live),
             "inventory": lambda: inventory.available_stock(provider, requests),"demand": lambda: demand.request_priority(requests)}
 
 
+Plan = tuple[list[Order], dict[str, Any], list[str], list[Trace]]
+"""Orders, weather readings, unmatched request IDs and the activity trace."""
+
+
 def build_plan(provider: Providers, requests: list[ReliefRequest], hazards: list[Hazard], live: bool,
                monitored: dict[str, Any] | None = None, context: dict[str, Any] | None = None
-               ) -> tuple[list[Order], dict[str, Any], list[str], list[Trace]]:
+               ) -> Plan:
     """Build routes and orders from monitored facts without committing stock; fill context with the facts used."""
     if monitored is None:
         checks = monitoring(provider, requests, live)
@@ -70,50 +82,60 @@ def build_plan(provider: Providers, requests: list[ReliefRequest], hazards: list
     return orders, readings, unmatched, trace
 
 
-def provider_errors() -> tuple[type[Exception], ...]:
-    """Identify expected adapter input and transport errors."""
-    from httpx import HTTPError
-    return (HTTPError, KeyError, TypeError)
-
-
 def candidate(provider: Providers, assignment: Assignment, hazards: list[Hazard]) -> Route | None:
     """Return a checked route candidate or hold the assignment."""
     try:
         return route.evaluate(provider, assignment, hazards)
-    except (RuntimeError, ValueError, OSError) + provider_errors():
+    except PROVIDER_ERRORS:
         return None
 
 
+def _vehicle_position(order: Order, provider: Providers) -> Point | None:
+    """Where the vehicle is now: along its simulated route, or its last fresh GPS fix in live mode."""
+    route = order.route
+    if route is not None and route.source == "Simulation":
+        return route.path[min(int(order.progress * (len(route.path) - 1)), len(route.path) - 1)]
+    latest = next((vehicle for vehicle in provider.fleet() if vehicle.id == order.assignment.vehicle.id), None)
+    return latest.location if latest and gps_is_fresh(latest.updated_at, time()) else None
+
+
+def _reroute(order: Order, hazards: list[Hazard], provider: Providers) -> tuple[Route | None, str] | None:
+    """Find a new route and status for an order a hazard now blocks; None when it must go to review as is."""
+    if order.status not in {"approved", "dispatched"}:
+        path = candidate(provider, order.assignment, hazards)
+        return path, "awaiting_approval" if path else "held"
+    position = _vehicle_position(order, provider)
+    if position is None:
+        return None
+    assignment = order.assignment
+    trip = assignment.model_copy(update={
+        "vehicle": assignment.vehicle.model_copy(update={"location": position}),
+        "warehouse": assignment.warehouse.model_copy(update={"location": position}),
+    })
+    path = candidate(provider, trip, hazards)
+    simulated = order.route is not None and order.route.source == "Simulation"
+    return path, order.status if path and simulated else "review_required"
+
+
+def _affected(order: Order, zone: Hazard) -> bool:
+    """Check whether a still-open order's route crosses the new hazard."""
+    return (order.route is not None and order.status not in {"delivered", "rejected", "review_required"}
+            and intersects(order.route.path, zone, order.assignment.request.location))
+
+
 def replan(orders: list[Order], zone: Hazard, hazards: list[Hazard], provider: Providers) -> tuple[list[Order], list[str]]:
-    """Replan affected orders while retaining the unaffected assignments."""
+    """Replan only the orders whose route crosses the new hazard; every other order keeps its route."""
     updated, changed = [], []
     for order in orders:
-        if (order.route is None or order.status in {"delivered", "rejected", "review_required"}
-                or not intersects(order.route.path, zone, order.assignment.request.location)):
+        if not _affected(order, zone):
             updated.append(order)
             continue
         changed.append(order.id)
-        active = order.status in {"approved", "dispatched"}
-        if active:
-            assignment = order.assignment
-            if order.route.source == "Simulation":
-                waypoint = min(int(order.progress * (len(order.route.path) - 1)), len(order.route.path) - 1)
-                position = order.route.path[waypoint]
-            else:
-                latest = next((vehicle for vehicle in provider.fleet() if vehicle.id == assignment.vehicle.id), None)
-                position = latest.location if latest and latest.updated_at is not None and 0 <= time() - latest.updated_at <= 900 else None
-            if position is None:
-                updated.append(order.model_copy(update={"status": "review_required"}))
-                continue
-            trip = assignment.model_copy(update={
-                "vehicle": assignment.vehicle.model_copy(update={"location": position}),
-                "warehouse": assignment.warehouse.model_copy(update={"location": position})
-            })
-            path = candidate(provider, trip, hazards)
-            status = order.status if path and order.route.source == "Simulation" else "review_required"
-        else:
-            path = candidate(provider, order.assignment, hazards)
-            status = "awaiting_approval" if path else "held"
+        outcome = _reroute(order, hazards, provider)
+        if outcome is None:
+            updated.append(order.model_copy(update={"status": "review_required"}))
+            continue
+        path, status = outcome
         moved = order.model_copy(update={"route": path, "status": status, "progress": 0})
         updated.append(with_event(moved, f"Hazard {zone.id} crosses the route. " + (
             f"Re-routed: now {path.meters / 1000:.1f} km, about {(path.seconds + 59) // 60} min." if path

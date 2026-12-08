@@ -1,3 +1,5 @@
+"""Google Maps Platform adapter: Weather, Geocoding and Routes, with bounded timeouts and caching."""
+
 import os
 from threading import Lock
 from time import monotonic
@@ -6,15 +8,21 @@ import httpx
 
 from core.models import Assignment, Point, Route
 
+WEATHER_CACHE_S = 300
+MAX_CACHED_POINTS = 256
+
 
 class GoogleMaps:
-    def __init__(self, key=None, client=None):
+    """Google Weather, Geocoding and Routes APIs over one HTTP client, with the key sent as a header."""
+
+    def __init__(self, key: str | None = None, client: httpx.Client | None = None) -> None:
         self.key = key or os.environ["GOOGLE_MAPS_API_KEY"]
         self.client = client or httpx.Client(timeout=10)
-        self.cache = {}
+        self.cache: dict[tuple[float, float], tuple[float, dict]] = {}
         self.lock = Lock()
 
-    def _headers(self, **extra):
+    def _headers(self, **extra: str) -> dict[str, str]:
+        """Send the key in a header so it never appears in a URL or access log."""
         return {"X-Goog-Api-Key": self.key, **extra}
 
     def weather(self, points: list[Point]) -> list[dict]:
@@ -37,9 +45,9 @@ class GoogleMaps:
                        "type": body.get("weatherCondition", {}).get("type"),
                        "source": "Google Weather API"}
             with self.lock:
-                if len(self.cache) >= 256:
+                if len(self.cache) >= MAX_CACHED_POINTS:
                     self.cache.pop(next(iter(self.cache)))
-                self.cache[cache_key] = monotonic() + 300, reading
+                self.cache[cache_key] = monotonic() + WEATHER_CACHE_S, reading
             readings.append(reading)
         return readings
 
@@ -69,8 +77,9 @@ class GoogleMaps:
                       meters=(first.meters if first else 0) + second.meters, source="Google Routes API")
                 for first in inbound for second in outbound]
 
-    def _leg(self, origin, destination):
-        def waypoint(point):
+    def _leg(self, origin: Point, destination: Point) -> list[Route]:
+        """Ask Google Routes for alternatives between two points."""
+        def waypoint(point: Point) -> dict:
             return {"location": {"latLng": {"latitude": point.lat, "longitude": point.lon}}}
 
         response = self.client.post("https://routes.googleapis.com/directions/v2:computeRoutes",

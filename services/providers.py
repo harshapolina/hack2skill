@@ -1,18 +1,30 @@
+"""Provider selection: Google services in live mode, public services in keyless mode, seeded data in the demo."""
+
+from pathlib import Path
+
 from core.models import Assignment, Point, Route, Vehicle, Warehouse
 
 from .demo_live import HyderabadGeocoder, HyderabadRoutes, HyderabadWeather, offline, shared_public_data
-from .events import MockEvents, RealEvents
-from .geocoding import RealGeocoder
+from .events import Events, MockEvents, RealEvents
+from .geocoding import Geocoder, RealGeocoder
 from .local_store import LocalStore
 from .maps import GoogleMaps
 from .public_data import PublicData
-from .routes import RealRoutes
-from .store import MockStore, RealStore
-from .weather import RealWeather
+from .routes import RealRoutes, Routes
+from .store import MockStore, RealStore, Store
+from .weather import RealWeather, Weather
 
 
 class Providers:
-    def __init__(self, mock, project="", maps_key=None):
+    """The data sources one mission uses: store, events, weather, routes and geocoder."""
+
+    operations: Store
+    events: Events
+    weather_client: Weather
+    route_client: Routes
+    geocoder: Geocoder
+
+    def __init__(self, mock: bool, project: str = "", maps_key: str | None = None) -> None:
         self.operations = MockStore() if mock else RealStore(project)
         self.events = MockEvents(self.operations) if mock else RealEvents(self.operations)
         if mock:
@@ -45,13 +57,18 @@ class Providers:
 
 
 class PublicProviders(Providers):
-    def __init__(self, path, data=None):
+    """Keyless live mode: SQLite records plus free public weather, routing and address services."""
+
+    def __init__(self, path: str | Path, data: PublicData | None = None) -> None:
+        # Deliberately skips Providers.__init__: no Google clients are created in keyless mode.
         self.operations = LocalStore(path)
         self.events = LocalEvents()
         self.geocoder = self.route_client = self.weather_client = data or PublicData()
 
 
 class LocalEvents:
+    """No-op event outbox: in keyless mode the SQLite order row is the durable handoff record."""
+
     def flush(self) -> int:
         """Return zero because local SQLite dispatch has no external outbox."""
         # In keyless mode the transactional SQLite order is the durable handoff record.

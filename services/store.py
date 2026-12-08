@@ -1,14 +1,18 @@
+"""Stores: in-memory for the demo, Firestore for Google live mode (see services/cloud.py)."""
+
 from threading import Lock
 from typing import Protocol
 
 from core.matching import reserve_stock
-from core.models import Order, Vehicle, Warehouse
+from core.models import Hazard, Order, Point, Vehicle, Warehouse
 from core.seed import DemoProviders
 
 from .cloud import FirestoreOperations
 
 
 class Store(Protocol):
+    """What every store offers the planner: fleet, stock and a transactional order commit."""
+
     def fleet(self) -> list[Vehicle]:
         """Read all fleet records."""
         ...
@@ -20,12 +24,50 @@ class Store(Protocol):
         ...
 
 
+class FieldStore(Store, Protocol):
+    """A live store (SQLite or Firestore) that also keeps field records, hazards and handoffs."""
+
+    def list_hazards(self) -> list[Hazard]:
+        """Read the shared hazard registry."""
+        ...
+
+    def save_hazard(self, hazard: Hazard) -> None:
+        """Persist one shared hazard."""
+        ...
+
+    def create_warehouse(self, warehouse: Warehouse) -> None:
+        """Create a depot without overwriting an existing one."""
+        ...
+
+    def register_vehicle(self, identifier: str, capacity: int) -> None:
+        """Register a vehicle that waits for its first GPS fix."""
+        ...
+
+    def require_vehicle(self, identifier: str) -> None:
+        """Raise KeyError unless the vehicle is registered."""
+        ...
+
+    def record_position(self, identifier: str, position: Point, observed: int) -> None:
+        """Store a newer GPS fix."""
+        ...
+
+    def save_review(self, order: Order) -> None:
+        """Persist an order that now needs review."""
+        ...
+
+    def confirm_delivery(self, order: Order) -> None:
+        """Record a verified handoff and free the vehicle."""
+        ...
+
+
 class MockStore:
-    def __init__(self):
+    """In-memory seeded store for the demo, guarded by a lock."""
+
+    def __init__(self) -> None:
         demo = DemoProviders()
         self.trucks = {row.id: row for row in demo.fleet()}
         self.depots = {row.id: row for row in demo.inventory()}
-        self.orders = {}
+        self.orders: dict[str, Order] = {}
         self.lock = Lock()
 
     def fleet(self) -> list[Vehicle]:

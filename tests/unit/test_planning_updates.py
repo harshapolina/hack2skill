@@ -70,7 +70,7 @@ def test_cloud_configuration_and_browser_contract():
     root = Path(__file__).resolve().parents[2]
     docker = (root / "Dockerfile").read_text(encoding="utf8")
     build = (root / "cloudbuild.yaml").read_text(encoding="utf8")
-    js = (root / "web" / "app.js").read_text(encoding="utf8")
+    js = "\n".join(path.read_text(encoding="utf8") for path in sorted((root / "web" / "js").glob("*.js")))
     assert "--proxy-headers" in docker and "--forwarded-allow-ips=" in docker
     assert "--set-secrets=" in build and "--min-instances=1" in build
     assert all(f"{key}={key}:latest" in build for key in (

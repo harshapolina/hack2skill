@@ -10,6 +10,9 @@ from core.models import Assignment, Point, Route
 WEATHER = "https://api.open-meteo.com/v1/forecast"
 GEOCODER = "https://nominatim.openstreetmap.org/search"
 ROUTER = "https://routing.openstreetmap.de/routed-car/route/v1/driving/"
+MAX_CACHED_RESPONSES = 128
+MIN_ROUTE_POINTS = 2
+HTTP_BAD_REQUEST = 400
 THUNDER_CODES = {95, 96, 99}
 WEATHER_LABELS = {
     0: "Clear", 1: "Cloudy", 2: "Cloudy", 3: "Cloudy",
@@ -21,12 +24,14 @@ ADVISORY_TYPES = {65: "HEAVY_RAIN", 82: "HEAVY_RAIN", **dict.fromkeys(THUNDER_CO
 
 
 class PublicData:
-    def __init__(self, client=None, *, minimum_interval=1.1):
+    """Open-Meteo, Nominatim and OSRM behind one polite, rate-limited, cached client."""
+
+    def __init__(self, client: httpx.Client | None = None, *, minimum_interval: float = 1.1) -> None:
         self.client = client or httpx.Client(timeout=8, headers={"User-Agent": "ReliefNet-Hackathon/1.0"})
         self.minimum_interval = minimum_interval
         self.gates = {name: Lock() for name in ("address", "route", "weather")}
         self.last = dict.fromkeys(self.gates, float("-inf"))
-        self.cache = {}
+        self.cache: dict[str, dict[Hashable, tuple[float, Any]]] = {}
 
     def query(self, kind: str, key: Hashable, ttl: int, url: str, params: dict[str, Any]) -> Any:
         """Fetch and cache one rate-limited public provider response."""
@@ -38,13 +43,13 @@ class PublicData:
             sleep(max(0, self.minimum_interval - (now - self.last[kind])))
             self.last[kind] = monotonic()
             response = self.client.get(url, params=params)
-            if kind == "route" and response.status_code == 400:
+            if kind == "route" and response.status_code == HTTP_BAD_REQUEST:
                 error = response.json()
                 if error.get("code") in {"NoRoute", "NoSegment"}:
                     return error
             response.raise_for_status()
             data = response.json()
-            if len(bucket) >= 128:
+            if len(bucket) >= MAX_CACHED_RESPONSES:
                 bucket.pop(next(iter(bucket)))
             bucket[key] = (monotonic() + ttl, data)
             return data
@@ -87,7 +92,7 @@ class PublicData:
         """Return actual road geometry through the warehouse pickup stop."""
         path = [assignment.vehicle.location, assignment.warehouse.location, assignment.request.location]
         points = [point for index, point in enumerate(path) if index == 0 or point != path[index - 1]]
-        if len(points) < 2:
+        if len(points) < MIN_ROUTE_POINTS:
             return [Route(path=path, meters=0, seconds=0, source="Same location")]
         coords = ";".join(f"{point.lon:.5f},{point.lat:.5f}" for point in points)
         data = self.query("route", coords, 300, ROUTER + coords, {

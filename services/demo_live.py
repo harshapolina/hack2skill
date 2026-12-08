@@ -3,8 +3,9 @@
 
 import logging
 import os
+from functools import cache
 from itertools import pairwise
-from threading import Lock
+from typing import ClassVar
 
 from core.hazards import distance
 from core.models import Assignment, Point, Route
@@ -14,10 +15,8 @@ from core.seed import A, B, DemoProviders
 from .public_data import PublicData
 
 FALLBACK_SPEED_M_PER_S = 25000 / 3600  # 25 km/h average city speed in a disaster
+MIN_ROUTE_POINTS = 2
 ROAD_DETOUR_FACTOR = 1.3
-
-_shared: PublicData | None = None
-_shared_lock = Lock()
 
 log = logging.getLogger("reliefnet")
 
@@ -27,19 +26,16 @@ def offline() -> bool:
     return os.getenv("RELIEFNET_OFFLINE", "").lower() in {"1", "true"}
 
 
+@cache
 def shared_public_data() -> PublicData:
     """Share one rate-limited, cached client across demo missions."""
-    global _shared
-    with _shared_lock:
-        if _shared is None:
-            _shared = PublicData()
-        return _shared
+    return PublicData()
 
 
 class HyderabadWeather:
     """Live Open-Meteo conditions, falling back to the simulated reading if the feed fails."""
 
-    def __init__(self, public: PublicData | None = None):
+    def __init__(self, public: PublicData | None = None) -> None:
         self.public = public
         self.simulated = DemoProviders()
 
@@ -57,7 +53,7 @@ class HyderabadWeather:
 class HyderabadRoutes:
     """Scripted roads for the flood drill shelters, OSRM roads everywhere else."""
 
-    def __init__(self, public: PublicData | None = None):
+    def __init__(self, public: PublicData | None = None) -> None:
         self.public = public
         self.scripted = DemoProviders()
 
@@ -79,7 +75,7 @@ def straight_line(assignment: Assignment) -> Route:
     """Estimate a route when no road network is reachable."""
     stops = [assignment.vehicle.location, assignment.warehouse.location, assignment.request.location]
     path = [point for index, point in enumerate(stops) if index == 0 or point != stops[index - 1]]
-    if len(path) < 2:
+    if len(path) < MIN_ROUTE_POINTS:
         path = [path[0], path[0]]
     meters = round(sum(distance(a, b) for a, b in pairwise(path)) * ROAD_DETOUR_FACTOR)
     return Route(path=path, meters=meters, seconds=round(meters / FALLBACK_SPEED_M_PER_S),
@@ -89,9 +85,9 @@ def straight_line(assignment: Assignment) -> Route:
 class HyderabadGeocoder:
     """Resolve demo shelter names offline and any other address through OpenStreetMap, inside Hyderabad."""
 
-    KNOWN = {"location a": A, "ward 4": A, "govt school shelter": A, "location b": B}
+    KNOWN: ClassVar[dict[str, Point]] = {"location a": A, "ward 4": A, "govt school shelter": A, "location b": B}
 
-    def __init__(self, public: PublicData | None = None):
+    def __init__(self, public: PublicData | None = None) -> None:
         self.public = public
 
     def geocode(self, address: str) -> dict:

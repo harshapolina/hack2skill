@@ -1,16 +1,20 @@
 """Persistent keyless live records and transactional dispatch."""
 import sqlite3
 from contextlib import closing, contextmanager
+from pathlib import Path
 from time import time
 from typing import Iterator
 
 from core.hazards import distance
+from core.limits import VEHICLE_DRIFT_M, gps_is_fresh
 from core.matching import reserve_stock
 from core.models import Hazard, Order, Point, Vehicle, Warehouse
 
 
 class LocalStore:
-    def __init__(self, path):
+    """SQLite fleet, stock, hazards and orders for keyless live mode, one transaction per dispatch."""
+
+    def __init__(self, path: str | Path) -> None:
         self.path = path
         with self.connection() as db:
             db.executescript("""
@@ -105,8 +109,8 @@ class LocalStore:
             depot = Warehouse.model_validate_json(raw_depot[0])
             vehicle = Vehicle.model_validate_json(raw_vehicle[0])
             if (not vehicle.available or vehicle.capacity < sum(assignment.items.values())
-                    or vehicle.updated_at is None or not 0 <= int(time()) - vehicle.updated_at <= 900
-                    or distance(vehicle.location, assignment.vehicle.location) > 100):
+                    or not gps_is_fresh(vehicle.updated_at, time())
+                    or distance(vehicle.location, assignment.vehicle.location) > VEHICLE_DRIFT_M):
                 raise ValueError("Vehicle location or availability changed. Replan before approval.")
             if depot.location != assignment.warehouse.location:
                 raise ValueError("Warehouse location changed. Replan before approval.")

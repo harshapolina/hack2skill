@@ -1,4 +1,7 @@
+"""Google ADK runtime: LLM reasoning runs and the ParallelAgent that runs the monitoring tools side by side."""
+
 import asyncio
+from collections.abc import AsyncIterator
 from typing import Any, Callable
 from uuid import uuid4
 
@@ -31,7 +34,7 @@ async def monitor_parallel(operations: dict[str, Callable[[], Any]]) -> dict[str
     results = {}
 
     class Monitor(BaseAgent):
-        async def _run_async_impl(self, ctx):
+        async def _run_async_impl(self, ctx: Any) -> AsyncIterator[Any]:
             results[self.name] = await asyncio.to_thread(operations[self.name])
             yield Event(author=self.name, invocation_id=ctx.invocation_id)
 

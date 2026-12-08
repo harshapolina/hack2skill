@@ -3,9 +3,10 @@
 import os
 
 from core.config import Settings
+from core.models import Role
 from services.accounts import AccountStore
 
-DEMO_ACCOUNTS = (("admin@reliefnet.demo", "Asha Rao (Admin)", "admin"),
+DEMO_ACCOUNTS: tuple[tuple[str, str, Role], ...] = (("admin@reliefnet.demo", "Asha Rao (Admin)", "admin"),
                  ("operator@reliefnet.demo", "Ravi Kumar (Operator)", "operator"),
                  ("viewer@reliefnet.demo", "Meera Shah (Viewer)", "viewer"))
 DEFAULT_DEMO_PASSWORD = "ReliefNet-2026"  # noqa: S105 - shared demo login, mock mode only
@@ -20,6 +21,6 @@ def bootstrap_accounts(store: AccountStore, settings: Settings) -> None:
         for email, name, role in DEMO_ACCOUNTS:
             if store.get(email) is None:
                 store.create(email, name, role, password)
-    email, password = os.getenv("ADMIN_EMAIL"), os.getenv("ADMIN_PASSWORD")
-    if email and password and (store.count() == 0 or settings.mocks) and store.get(email) is None:
-        store.create(email, "Administrator", "admin", password)
+    admin_email, admin_password = os.getenv("ADMIN_EMAIL"), os.getenv("ADMIN_PASSWORD")
+    if admin_email and admin_password and (store.count() == 0 or settings.mocks) and store.get(admin_email) is None:
+        store.create(admin_email, "Administrator", "admin", admin_password)

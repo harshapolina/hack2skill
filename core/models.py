@@ -1,3 +1,5 @@
+"""Typed domain and API models. Every input is validated here before any agent or store sees it."""
+
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -13,15 +15,21 @@ Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, m
 
 
 class Model(BaseModel):
+    """Base for every API and domain model: unknown fields are rejected."""
+
     model_config = ConfigDict(extra="forbid")
 
 
 class Point(Model):
+    """A WGS-84 latitude and longitude."""
+
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
 
 
 class Warehouse(Model):
+    """A relief depot and the stock it holds, by catalog item."""
+
     id: Name
     name: Name
     location: Point
@@ -29,6 +37,8 @@ class Warehouse(Model):
 
 
 class Vehicle(Model):
+    """A delivery vehicle, its last GPS fix and how many supply units it carries."""
+
     id: Name
     location: Point
     capacity: Count
@@ -37,6 +47,8 @@ class Vehicle(Model):
 
 
 class ReliefRequest(Model):
+    """One shelter's need: where, how many people, which supplies and how urgent."""
+
     id: Name
     name: Name
     location: Point
@@ -46,7 +58,8 @@ class ReliefRequest(Model):
     quantities: Items | None = None
 
     @model_validator(mode="after")
-    def valid_demand(self):
+    def valid_demand(self) -> "ReliefRequest":
+        """Require people, unique items and quantities that match the items."""
         if not self.people or len(set(self.items)) != len(self.items):
             raise ValueError("Requests need people and unique item names.")
         if self.quantities is not None and (set(self.quantities) != set(self.items) or not all(self.quantities.values())):
@@ -55,16 +68,21 @@ class ReliefRequest(Model):
 
 
 class Scenario(Model):
+    """A batch of relief requests planned together."""
+
     requests: Annotated[list[ReliefRequest], Field(min_length=1, max_length=12)]
 
     @model_validator(mode="after")
-    def unique_requests(self):
+    def unique_requests(self) -> "Scenario":
+        """Require unique request IDs."""
         if len({item.id for item in self.requests}) != len(self.requests):
             raise ValueError("Relief request IDs must be unique.")
         return self
 
 
 class Hazard(Model):
+    """A reported flood, closure or weather advisory, as a circle or polygon."""
+
     id: Name
     center: Point
     radius_m: int = Field(ge=1, le=50000)
@@ -75,13 +93,16 @@ class Hazard(Model):
 
 
 class Route(Model):
+    """A road path with its travel time, length and the service that produced it."""
+
     path: Annotated[list[Point], Field(min_length=1, max_length=20000)]
     seconds: int = Field(ge=0)
     meters: int = Field(ge=0)
     source: Name
 
     @model_validator(mode="after")
-    def normalize_geometry(self):
+    def normalize_geometry(self) -> "Route":
+        """Drop repeated points and require movement for a non-zero route."""
         self.path = [point for index, point in enumerate(self.path) if index == 0 or point != self.path[index - 1]]
         if len(self.path) == 1 and (self.meters or self.seconds):
             raise ValueError("A moving route needs two distinct consecutive positions.")
@@ -90,6 +111,7 @@ class Route(Model):
 
 class Candidate(Model):
     """One vehicle and depot pairing the matcher compared."""
+
     vehicle: Name
     capacity: Count
     depot: Name
@@ -103,12 +125,15 @@ class Candidate(Model):
 
 class AssignmentReason(Model):
     """Why the matcher picked this vehicle and depot."""
+
     reason: str = Field(max_length=400)
     considered: int = Field(ge=0)
     candidates: Annotated[list[Candidate], Field(max_length=5)] = Field(default_factory=list)
 
 
 class Assignment(Model):
+    """The vehicle, depot and quantities chosen for one request."""
+
     request: ReliefRequest
     vehicle: Vehicle
     warehouse: Warehouse
@@ -118,12 +143,14 @@ class Assignment(Model):
 
 class TimelineEntry(Model):
     """One timestamped event in an order's life."""
+
     at: int = Field(ge=0)
     event: str = Field(max_length=300)
 
 
 class AgentReasoning(Model):
     """What one agent received, how it reasoned, and what it decided."""
+
     agent: Name
     role: str = Field(max_length=120)
     engine: Name
@@ -133,6 +160,8 @@ class AgentReasoning(Model):
 
 
 class Order(Model):
+    """A proposed or approved delivery and its timestamped log."""
+
     id: Name
     assignment: Assignment
     route: Route | None
@@ -142,16 +171,22 @@ class Order(Model):
 
 
 class Approval(Model):
+    """An operator decision tied to the plan revision they reviewed."""
+
     revision: int = Field(ge=1)
     confirmed: Literal[True]
 
 
 class Trace(Model):
+    """One line in the agent activity feed."""
+
     agent: Name
     detail: str
 
 
 class RequestText(Model):
+    """A free-text field report plus an optional address or device location."""
+
     text: str = Field(min_length=1, max_length=600)
     address: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160)] | None = None
     location: Point | None = None  # Device GPS fix; takes precedence over any address.
@@ -160,17 +195,22 @@ class RequestText(Model):
 
 class UserView(Model):
     """An account as the API exposes it: never the password hash."""
+
     email: Email
     name: Name
     role: Role
 
 
 class LoginInput(Model):
+    """Sign-in credentials."""
+
     email: Email
     password: str = Field(min_length=1, max_length=200)
 
 
 class NewUser(Model):
+    """An admin's request to create an account."""
+
     email: Email
     name: Name
     role: Role
@@ -178,10 +218,14 @@ class NewUser(Model):
 
 
 class RoleChange(Model):
+    """An admin's request to change an account's role."""
+
     role: Role
 
 
 class ExtractedDemand(Model):
+    """What the Demand agent read from a report, validated before planning."""
+
     people: Count
     location_text: str = Field(max_length=120)
     items: Annotated[list[Name], Field(max_length=8)]

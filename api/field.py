@@ -2,13 +2,14 @@
 import re
 from hmac import compare_digest, digest
 from time import time
-from typing import Annotated, Any
+from typing import Annotated, Any, cast
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field, StringConstraints
 
 from core.models import Count, Model, Name, Point, Warehouse
 from services.providers import Providers
+from services.store import FieldStore
 
 from .security import require_key
 
@@ -18,6 +19,8 @@ GPS_WINDOW_SECONDS = 8 * 60 * 60
 
 
 class DepotInput(Model):
+    """A new depot with verified stock."""
+
     id: RecordID
     name: Name
     address: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160)]
@@ -25,17 +28,23 @@ class DepotInput(Model):
 
 
 class VehicleInput(Model):
+    """A new vehicle and how many supply units it carries."""
+
     id: RecordID
     capacity: Annotated[int, Field(strict=True, ge=1, le=100000)]
 
 
 class GPSInput(Model):
+    """One GPS fix sent from a driver's phone."""
+
     location: Point
     accuracy_m: float = Field(ge=0, le=500)
     observed_at: float = Field(gt=0)
 
 
 class LocationInput(Model):
+    """An address to look up before planning."""
+
     address: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160)]
 
 
@@ -44,6 +53,11 @@ def live_only(request: Request) -> Providers:
     if request.app.state.settings.mocks:
         raise HTTPException(409, "Live providers are not enabled. Start keyless live mode or configure Google Cloud.")
     return request.app.state.providers
+
+
+def field_store(providers: Providers) -> FieldStore:
+    """Live providers always use a field store (SQLite or Firestore), which keeps depots, vehicles and GPS."""
+    return cast(FieldStore, providers.operations)
 
 
 def signature(secret: str, identifier: str, expiry: int) -> str:
@@ -107,7 +121,7 @@ def create_warehouse(request: Request, data: DepotInput) -> dict[str, Any]:
     try:
         resolved = providers.geocoder.geocode(data.address)
         depot = Warehouse(id=data.id, name=data.name, location=resolved["point"], stock=data.stock)
-        providers.operations.create_warehouse(depot)
+        field_store(providers).create_warehouse(depot)
         return {"warehouse": depot, "address": resolved["address"]}
     except Exception as error:
         raise record_error(error) from None
@@ -119,7 +133,7 @@ def register_vehicle(request: Request, data: VehicleInput) -> dict[str, str]:
     require_key(request)
     providers = live_only(request)
     try:
-        providers.operations.register_vehicle(data.id, data.capacity)
+        field_store(providers).register_vehicle(data.id, data.capacity)
     except Exception as error:
         raise record_error(error) from None
     return {"id": data.id, "status": "Awaiting GPS"}
@@ -131,7 +145,7 @@ def driver_link(request: Request, identifier: RecordID) -> dict[str, Any]:
     require_key(request)
     providers = live_only(request)
     try:
-        providers.operations.require_vehicle(identifier)
+        field_store(providers).require_vehicle(identifier)
     except Exception as error:
         raise record_error(error) from None
     expiry = int(time()) + GPS_WINDOW_SECONDS
@@ -149,7 +163,7 @@ def gps(request: Request, data: GPSInput) -> dict[str, Any]:
     if not now - 90 <= observed <= now + 15:
         raise HTTPException(422, "This GPS reading is stale or the device clock is incorrect.")
     try:
-        providers.operations.record_position(identifier, data.location, min(observed, now))
+        field_store(providers).record_position(identifier, data.location, min(observed, now))
     except Exception as error:
         raise record_error(error) from None
     return {"vehicle": identifier, "updated_at": min(observed, now), "accuracy_m": data.accuracy_m}

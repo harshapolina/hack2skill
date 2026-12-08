@@ -1,16 +1,24 @@
+"""Weather providers."""
+
 from typing import Protocol
 
 from core.models import Point
 
+from .maps import GoogleMaps
+
 
 class Weather(Protocol):
+    """Anything that returns current conditions for a list of points."""
+
     def weather(self, points: list[Point]) -> list[dict]:
         """Return weather readings for the supplied locations."""
         ...
 
 
 class RealWeather:
-    def __init__(self, maps):
+    """Google Weather API current conditions."""
+
+    def __init__(self, maps: GoogleMaps) -> None:
         self.maps = maps
 
     def weather(self, points: list[Point]) -> list[dict]:

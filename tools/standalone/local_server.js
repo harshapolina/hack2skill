@@ -175,43 +175,65 @@ async function users(path, body) {
   return { deleted: true };
 }
 
-/** Route a dashboard API call to the in-browser agents. */
+function config() {
+  return { mock: true, public: false, standalone: true, mapKey: '',
+    ...(SIGN_IN ? { demoAccounts: DEMO_ACCOUNTS, demoPassword: DEMO_PASSWORD } : { demoAccounts: [], demoPassword: null }),
+    gemini: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser', signIn: SIGN_IN, autopilot: autopilotOn };
+}
+
+function logout() {
+  session = null;
+  sessionStorage.removeItem('reliefnet.session');
+  return { signed_out: true };
+}
+
+function currentUser() {
+  if (!SIGN_IN) return { user: OPEN_ACCESS_USER };
+  return { user: session && accounts.has(session.email) ? view(accounts.get(session.email)) : null };
+}
+
+function setAutopilot(body) {
+  requireRole('operator');
+  autopilotOn = Boolean(body.enabled);
+  return { autopilot: autopilotOn };
+}
+
+async function plan(body, path) {
+  requireRole('operator');
+  const planned = await api(path, body);
+  return autopilotOn ? autopilotDispatch(planned) : planned;
+}
+
+/** The Gemini key stays in this tab's sessionStorage only; it is never written into the page or sent elsewhere. */
+function setGemini(body) {
+  requireRole('admin');
+  if (body.key) sessionStorage.setItem('reliefnet.gemini', body.key); else sessionStorage.removeItem('reliefnet.gemini');
+  return { engine: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser' };
+}
+
+function currentMission() {
+  requireRole('viewer');
+  return { mission: localMission ? structuredClone(localMission) : null };
+}
+
+const ROUTES = {
+  '/api/config': config,
+  '/api/auth/login': login,
+  '/api/auth/logout': logout,
+  '/api/auth/me': currentUser,
+  '/api/autopilot': setAutopilot,
+  '/api/demo': plan,
+  '/api/requests': plan,
+  '/api/ai/gemini': setGemini,
+  '/api/missions/current': currentMission
+};
+
+/** Route a dashboard API call to the in-browser agents, enforcing the same roles as the server. */
 async function request(path, body) {
   accountsReady ??= seedAccounts();
   await accountsReady;
-  if (path === '/api/config') {
-    return { mock: true, public: false, standalone: true, mapKey: '',
-      ...(SIGN_IN ? { demoAccounts: DEMO_ACCOUNTS, demoPassword: DEMO_PASSWORD } : { demoAccounts: [], demoPassword: null }),
-      gemini: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser', signIn: SIGN_IN, autopilot: autopilotOn };
-  }
-  if (path === '/api/auth/login') return login(body);
-  if (path === '/api/auth/logout') {
-    session = null;
-    sessionStorage.removeItem('reliefnet.session');
-    return { signed_out: true };
-  }
-  if (path === '/api/auth/me' && !SIGN_IN) return { user: OPEN_ACCESS_USER };
-  if (path === '/api/auth/me') return { user: session && accounts.has(session.email) ? view(accounts.get(session.email)) : null };
+  if (Object.hasOwn(ROUTES, path)) return ROUTES[path](body, path);
   if (path.startsWith('/api/users')) return users(path, body);
-  if (path === '/api/autopilot') {
-    requireRole('operator');
-    autopilotOn = Boolean(body.enabled);
-    return { autopilot: autopilotOn };
-  }
-  if (path === '/api/demo' || path === '/api/requests') {
-    requireRole('operator');
-    const planned = await api(path, body);
-    return autopilotOn ? autopilotDispatch(planned) : planned;
-  }
-  if (path === '/api/ai/gemini') {
-    requireRole('admin');
-    if (body.key) sessionStorage.setItem('reliefnet.gemini', body.key); else sessionStorage.removeItem('reliefnet.gemini');
-    return { engine: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser' };
-  }
-  if (path === '/api/missions/current') {
-    requireRole('viewer');
-    return { mission: localMission ? structuredClone(localMission) : null };
-  }
   if (path.startsWith('/api/missions/') && !body) {
     requireRole('viewer');
     return structuredClone(localMission);

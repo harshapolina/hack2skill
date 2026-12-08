@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from api.main import create_app
 from core.config import Settings
 
-PASSWORD = "ReliefNet-2026"  # noqa: S105 - shared demo login, mock mode only
+PASSWORD = "ReliefNet-2026"
 OPERATOR_KEY = "operator-key-for-tests-0123456789"
 SCHEDULER_KEY = "scheduler-key-for-tests-0123456789"
 SECRETS = (OPERATOR_KEY, SCHEDULER_KEY, "Strong-pass-42")  # the shared demo password is public by design
