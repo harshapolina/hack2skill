@@ -277,6 +277,79 @@ select.role{min-height:34px;padding:.25rem .5rem;width:auto}
 }
 @media(max-width:520px){.facts,.setup-grid,.row-2{grid-template-columns:1fr}.user-text{display:none}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
+/* ---------- Overview: mission banner, stat cards, dark map ---------- */
+.hero-card{position:relative;overflow:hidden;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(300px,1fr);gap:1.6rem;padding:1.7rem 1.8rem;border-radius:20px;color:#fff;
+  background:radial-gradient(circle at 8% 0%,rgba(45,212,191,.28) 0,transparent 42%),radial-gradient(circle at 100% 100%,rgba(59,130,246,.25) 0,transparent 45%),linear-gradient(135deg,#0b1b2b 0%,#10314a 55%,#0b3b3a 100%);
+  box-shadow:0 18px 40px -18px rgba(11,27,43,.55)}
+.hero-card::after{content:"";position:absolute;inset:0;pointer-events:none;opacity:.35;
+  background-image:linear-gradient(rgba(255,255,255,.05) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.05) 1px,transparent 1px);background-size:28px 28px;
+  mask-image:linear-gradient(90deg,transparent,#000 60%);-webkit-mask-image:linear-gradient(90deg,transparent,#000 60%)}
+.hero-main,.hero-side{position:relative;z-index:1}
+.hero-main{display:flex;flex-direction:column;gap:.7rem;justify-content:center}
+.hero-meta{display:flex;align-items:center;gap:.8rem;flex-wrap:wrap}
+.live-pill{display:inline-flex;align-items:center;gap:.45rem;padding:.28rem .75rem;border-radius:999px;font-size:.74rem;font-weight:800;letter-spacing:.06em;text-transform:uppercase;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.18)}
+.live-pill::before{content:"";width:8px;height:8px;border-radius:50%;background:#94a3b8}
+.live-pill.on::before{background:#34d399;box-shadow:0 0 0 0 rgba(52,211,153,.7);animation:pulse 1.8s infinite}
+.live-pill.alert::before{background:#fbbf24;box-shadow:0 0 0 0 rgba(251,191,36,.7);animation:pulse 1.8s infinite}
+@keyframes pulse{70%{box-shadow:0 0 0 9px rgba(52,211,153,0)}100%{box-shadow:0 0 0 0 rgba(52,211,153,0)}}
+.hero-clock{font-variant-numeric:tabular-nums;color:#b6c8d8;font-size:.85rem}
+.hero-card h2{font-size:clamp(1.5rem,2.6vw,2.1rem);letter-spacing:-.03em;line-height:1.1}
+.hero-lead{color:#cfe0ec;max-width:60ch}
+.hero-main .actions{margin-top:.4rem}
+.btn.glass,.btn.glass-primary{color:#fff;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);backdrop-filter:blur(6px);text-decoration:none}
+.btn.glass:hover:not(:disabled){background:rgba(255,255,255,.16)!important;border-color:rgba(255,255,255,.35)}
+.btn.glass-primary{background:linear-gradient(135deg,#2dd4bf,#0f766e);border-color:transparent;box-shadow:0 6px 18px -6px rgba(45,212,191,.7)}
+.btn.glass-primary:hover{filter:brightness(1.08)}
+.btn.danger-glass{border-color:rgba(248,113,113,.5)}
+.btn.danger-glass:hover:not(:disabled){background:rgba(248,113,113,.18)!important}
+.hero-side{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:1rem;backdrop-filter:blur(8px)}
+.hero-side-title{font-size:.72rem;text-transform:uppercase;letter-spacing:.09em;color:#9fb6c9;font-weight:800;margin-bottom:.6rem}
+.hero-agents{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:.45rem}
+.hero-agents li{display:flex;align-items:center;gap:.55rem;padding:.5rem .6rem;border-radius:11px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);font-size:.84rem}
+.hero-agents li:first-child{grid-column:1/-1}
+.hero-agents .ico{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;background:rgba(255,255,255,.1);flex:none}
+.hero-agents b{display:block;font-weight:650;line-height:1.15}
+.hero-agents small{color:#9fb6c9;font-size:.72rem}
+.hero-agents .dot{margin-left:auto;width:8px;height:8px;border-radius:50%;background:#64748b;flex:none}
+.hero-agents .done .dot{background:#34d399;box-shadow:0 0 8px #34d399}
+.hero-agents .wait .dot{background:#fbbf24;box-shadow:0 0 8px #fbbf24}
+
+.kpi{grid-template-columns:auto 1fr;align-items:center;gap:1rem;border-top:0;padding:1.15rem 1.2rem;transition:transform .15s,box-shadow .15s;position:relative;overflow:hidden}
+.kpi:hover{transform:translateY(-2px);box-shadow:0 10px 26px -12px rgba(15,28,43,.25)}
+.kpi::after{content:"";position:absolute;left:0;right:0;bottom:0;height:3px}
+.kpi:nth-child(1)::after{background:linear-gradient(90deg,#14b8a6,#0f766e)}
+.kpi:nth-child(2)::after{background:linear-gradient(90deg,#60a5fa,#1d4ed8)}
+.kpi:nth-child(3)::after{background:linear-gradient(90deg,#fbbf24,#d97706)}
+.kpi:nth-child(4)::after{background:linear-gradient(90deg,#4ade80,#15803d)}
+.kpi>div{display:grid;gap:.05rem;min-width:0}
+.kpi-icon{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;font-size:1.35rem}
+.kpi-icon.teal{background:#ccfbf1}.kpi-icon.blue{background:#dbeafe}.kpi-icon.amber{background:#fef3c7}.kpi-icon.green{background:#dcfce7}
+.kpi strong{font-size:2rem;line-height:1.1}
+
+.map-card{background:linear-gradient(180deg,#0e2235,#0b1b2b);border-color:#1c3550;color:#e2ecf5}
+.map-card h2{color:#fff}
+.map-card #map-caption{color:#8fa7bc}
+.map-card canvas,.map-card #google-map{background:#0a1826;border-color:#1c3550}
+.map-badge{background:rgba(45,212,191,.12);color:#5eead4;border:1px solid rgba(45,212,191,.3)}
+.map-card .legend{color:#a9bdd0}
+.map-card .lg.depot{background:#60a5fa}.map-card .lg.shelter{background:#2dd4bf}.map-card .lg.truck{background:#fbbf24}
+.map-card .lg.route{background:#2dd4bf;box-shadow:0 0 6px #2dd4bf}.map-card .lg.reroute{border-top-color:#fbbf24}
+.map-card .lg.hazard{background:rgba(248,113,113,.25);border-color:#f87171}
+
+.card-title{display:flex;justify-content:space-between;align-items:center;gap:.6rem;margin-bottom:.8rem}
+.wx{background:linear-gradient(135deg,#f8fbff,#eef6fb);border-color:#dce8f2;padding:.7rem .85rem}
+.wx-left{display:flex;align-items:center;gap:.7rem;min-width:0}
+.wx-icon{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#fff;font-size:1.3rem;box-shadow:0 2px 6px rgba(15,28,43,.08);flex:none}
+.wx b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.alerts li{display:flex;gap:.55rem;align-items:flex-start}
+.alerts li::before{content:"⚠";font-weight:700}
+.alerts li.ok::before{content:"✓"}
+.feed li{grid-template-columns:auto 1fr;position:relative}
+.feed .tag.agent{min-width:6.6rem;justify-content:center}
+
+@media(max-width:1180px){.hero-card{grid-template-columns:1fr}}
+@media(max-width:520px){.hero-card{padding:1.2rem}.hero-agents{grid-template-columns:1fr}.kpi-icon{width:40px;height:40px}}
 .gemini-btn{margin-top:.6rem;color:#fff;border-color:#2c4a66;width:100%}.gemini-btn:hover:not(:disabled){background:#173450!important}.standalone-note{margin-top:.8rem}
 </style>
   </head>
@@ -355,31 +428,40 @@ select.role{min-height:34px;padding:.25rem .5rem;width:auto}
       <main id="main" tabindex="-1">
         <!-- Overview -->
         <section id="view-overview" class="view" aria-label="Overview">
-          <div class="toolbar">
-            <p id="explanation" class="lead">Load a mission or plan a request.</p>
-            <div class="actions operator-only">
-              <button id="return-live" class="btn" hidden>Return to live</button>
-              <button id="demo" class="btn">Reset demo mission</button>
-              <button id="flood" class="btn danger">Simulate flood</button>
+          <section class="hero-card" aria-labelledby="hero-title">
+            <div class="hero-main">
+              <div class="hero-meta"><span id="hero-status" class="live-pill">Standing by</span><span id="hero-clock" class="hero-clock"></span></div>
+              <h2 id="hero-title">Hyderabad relief operations</h2>
+              <p id="explanation" class="hero-lead">Load a mission or plan a request.</p>
+              <div class="actions operator-only">
+                <a class="btn glass-primary" href="#plan"><span aria-hidden="true">＋</span> New request</a>
+                <button id="return-live" class="btn glass" hidden>Return to live</button>
+                <button id="demo" class="btn glass">Reset demo</button>
+                <button id="flood" class="btn glass danger-glass"><span aria-hidden="true">🌊</span> Simulate flood</button>
+              </div>
             </div>
-          </div>
+            <div class="hero-side">
+              <p class="hero-side-title">Agent network</p>
+              <ul id="hero-agents" class="hero-agents" aria-label="Agent status"></ul>
+            </div>
+          </section>
           <div class="kpis" aria-label="Mission summary">
-            <div class="kpi"><span>People served</span><strong id="people">0</strong><small id="people-sub">across 0 shelters</small></div>
-            <div class="kpi"><span>Supply units planned</span><strong id="units">0</strong><small>from nearby depots</small></div>
-            <div class="kpi warn"><span>Awaiting approval</span><strong id="pending">0</strong><small>orders need a decision</small></div>
-            <div class="kpi good"><span>In transit</span><strong id="active">0</strong><small id="delivered-sub">0 delivered</small></div>
+            <div class="kpi"><span class="kpi-icon teal" aria-hidden="true">👥</span><div><span>People served</span><strong id="people">0</strong><small id="people-sub">across 0 shelters</small></div></div>
+            <div class="kpi"><span class="kpi-icon blue" aria-hidden="true">📦</span><div><span>Supply units planned</span><strong id="units">0</strong><small>from nearby depots</small></div></div>
+            <div class="kpi"><span class="kpi-icon amber" aria-hidden="true">⏳</span><div><span>Awaiting approval</span><strong id="pending">0</strong><small>orders need a decision</small></div></div>
+            <div class="kpi"><span class="kpi-icon green" aria-hidden="true">🚚</span><div><span>In transit</span><strong id="active">0</strong><small id="delivered-sub">0 delivered</small></div></div>
           </div>
           <div class="grid-2">
             <section class="card map-card" aria-labelledby="map-title">
-              <div class="card-head"><div><h2 id="map-title">Operations map</h2><p id="map-caption" class="muted small">Depots, shelters, routes and hazard zones</p></div><span id="revision" class="badge soft">No mission</span></div>
+              <div class="card-head"><div><h2 id="map-title">Operations map</h2><p id="map-caption" class="small">Depots, shelters, routes and hazard zones</p></div><span id="revision" class="badge map-badge">No mission</span></div>
               <div id="google-map" hidden></div>
               <canvas id="map" width="900" height="470" role="img" aria-label="Map of depots, shelters, routes and hazards. The delivery register on the Approvals page lists the same information."></canvas>
               <ul class="legend"><li><i class="lg depot"></i>Depot</li><li><i class="lg shelter"></i>Shelter</li><li><i class="lg truck"></i>Vehicle</li><li><i class="lg route"></i>Route</li><li><i class="lg reroute"></i>Re-routed</li><li><i class="lg hazard"></i>Hazard</li></ul>
             </section>
             <div class="stack">
-              <section class="card" aria-labelledby="weather-title"><h2 id="weather-title">Live conditions</h2><div id="conditions" class="conditions"></div></section>
-              <section class="card" aria-labelledby="alerts-title"><h2 id="alerts-title">Alerts</h2><ul id="alerts" class="alerts" aria-live="assertive" aria-atomic="true"></ul></section>
-              <section class="card" aria-labelledby="activity-title"><h2 id="activity-title">Agent activity</h2><ol id="activity" class="feed"></ol></section>
+              <section class="card" aria-labelledby="weather-title"><div class="card-title"><h2 id="weather-title">Live conditions</h2><span class="badge soft">Open-Meteo</span></div><div id="conditions" class="conditions"></div></section>
+              <section class="card" aria-labelledby="alerts-title"><div class="card-title"><h2 id="alerts-title">Alerts</h2></div><ul id="alerts" class="alerts" aria-live="assertive" aria-atomic="true"></ul></section>
+              <section class="card" aria-labelledby="activity-title"><div class="card-title"><h2 id="activity-title">Agent activity</h2><span class="badge soft">Latest first</span></div><ol id="activity" class="feed"></ol></section>
             </div>
           </div>
         </section>
@@ -1216,6 +1298,7 @@ const VIEWS = {
   agents: 'AI agents', field: 'Field setup', users: 'Users'
 };
 const VIEW_ROLE = { plan: 'operator', field: 'operator', users: 'admin' };
+const AGENT_ICONS = { Coordinator: '🧭', Demand: '📝', 'Weather & Hazard': '🌦', Inventory: '📦', Fleet: '🚚', Route: '🗺', Dispatch: '✅' };
 const PIPELINE = [['Coordinator'], ['Demand', 'Weather & Hazard', 'Inventory', 'Fleet'], ['Route'], ['Dispatch']];
 
 let config = { mock: true };
@@ -1316,9 +1399,49 @@ function render() {
   renderQueue(pending);
   renderDeliveries(orders);
   renderSide(requests);
+  renderHero(orders, pending, moving);
   renderExplanations(orders);
   renderAgents();
   if (map) drawGoogle(orders, requests); else drawDiagram(orders, requests);
+}
+
+function weatherIcon(condition = '') {
+  const text = condition.toLowerCase();
+  if (/thunder/.test(text)) return '⛈';
+  if (/rain|drizzle|shower/.test(text)) return '🌧';
+  if (/fog|mist/.test(text)) return '🌫';
+  if (/snow/.test(text)) return '❄';
+  if (/partly|mostly clear/.test(text)) return '⛅';
+  if (/cloud|overcast/.test(text)) return '☁';
+  if (/clear|sun/.test(text)) return '☀';
+  return '🌡';
+}
+
+function renderHero(orders, pending, moving) {
+  const cards = Object.fromEntries((mission?.reasoning ?? []).map(card => [card.agent, card]));
+  const status = !mission ? ['Standing by', ''] : pending.length ? [pending.length + ' awaiting approval', 'alert']
+    : moving.length ? [moving.length + ' truck' + (moving.length === 1 ? '' : 's') + ' on the road', 'on'] : ['Mission active', 'on'];
+  write('hero-status', status[0]);
+  $('hero-status').className = 'live-pill ' + status[1];
+  const agents = PIPELINE.flat().map(name => {
+    const card = cards[name];
+    let state = card ? 'done' : '';
+    let note = card ? (card.engine.length > 26 ? card.engine.slice(0, 25) + '…' : card.engine) : 'Idle';
+    if (name === 'Dispatch' && card) {
+      state = pending.length ? 'wait' : 'done';
+      note = pending.length ? 'Waiting for approval' : moving.length ? 'Tracking ' + moving.length + ' delivery' : 'Queue clear';
+    }
+    return { name, state, note };
+  });
+  if (!keyed($('hero-agents'), agents)) return;
+  $('hero-agents').replaceChildren(...agents.map(agent => h('li', { class: agent.state },
+    h('span', { class: 'ico', 'aria-hidden': 'true', text: AGENT_ICONS[agent.name] }),
+    h('span', {}, h('b', { text: agent.name }), h('small', { text: agent.note })),
+    h('span', { class: 'dot', 'aria-hidden': 'true' }))));
+}
+
+function tickClock() {
+  write('hero-clock', new Date().toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
 }
 
 function renderQueue(pending) {
@@ -1377,7 +1500,8 @@ function renderSide(requests) {
     $('conditions').replaceChildren(...weather.map(([id, reading]) => {
       const place = requests.find(request => request.id === id)?.name ?? id;
       return h('div', { class: 'wx' },
-        h('div', {}, h('b', { text: place }), h('small', { text: reading.condition + ' · ' + reading.source })),
+        h('div', { class: 'wx-left' }, h('span', { class: 'wx-icon', 'aria-hidden': 'true', text: weatherIcon(reading.condition) }),
+          h('div', {}, h('b', { text: place }), h('small', { text: reading.condition + ' · ' + reading.source }))),
         h('strong', { text: reading.temperature === null || reading.temperature === undefined ? '–' : reading.temperature + ' °C' }));
     }));
     if (!weather.length) $('conditions').append(h('p', { class: 'muted small', text: 'No shelters yet.' }));
@@ -1517,12 +1641,14 @@ function drawDiagram(orders, requests) {
     ...orders.flatMap(row => row.route?.path ?? []), ...hazards.flatMap(row => row.polygon ?? [row.center])
   ];
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#eef3f8'; ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = '#dde5ee'; ctx.lineWidth = 1;
+  const glow = ctx.createRadialGradient(width * .5, height * .45, 10, width * .5, height * .5, width * .7);
+  glow.addColorStop(0, '#10263a'); glow.addColorStop(1, '#08131f');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = 'rgba(148,184,214,.07)'; ctx.lineWidth = 1;
   for (let x = 0; x < width; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
   for (let y = 0; y < height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
   if (!points.length) {
-    ctx.fillStyle = '#5d6b7c'; ctx.font = '600 17px Segoe UI, system-ui'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#8fa7bc'; ctx.font = '600 17px Segoe UI, system-ui'; ctx.textAlign = 'center';
     ctx.fillText('Plan a request to see depots, shelters and routes', width / 2, height / 2);
     return;
   }
@@ -1534,39 +1660,41 @@ function drawDiagram(orders, requests) {
   for (const hazard of hazards) {
     if (hazard.polygon) { line(hazard.polygon); ctx.closePath(); }
     else { ctx.beginPath(); ctx.arc(...pixel(hazard.center), hazard.radius_m / 111195 * scale, 0, Math.PI * 2); }
-    ctx.fillStyle = 'rgba(220,38,38,.18)'; ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-    ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(248,113,113,.16)'; ctx.strokeStyle = '#f87171'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+    ctx.shadowColor = '#f87171'; ctx.shadowBlur = 14; ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.shadowBlur = 0;
   }
   for (const order of orders.filter(row => row.route && row.status !== 'rejected')) {
     const changed = mission.affected.includes(order.id);
     line(order.route.path);
-    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.setLineDash([]); ctx.stroke();
+    const color = changed ? '#fbbf24' : order.status === 'delivered' ? '#4ade80' : '#2dd4bf';
+    ctx.strokeStyle = color + '33'; ctx.lineWidth = 12; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.setLineDash([]); ctx.stroke();
     line(order.route.path);
-    ctx.strokeStyle = changed ? '#d97706' : order.status === 'delivered' ? '#22c55e' : '#0f766e';
-    ctx.setLineDash(changed ? [12, 8] : []); ctx.lineWidth = 5; ctx.stroke();
+    ctx.strokeStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 12;
+    ctx.setLineDash(changed ? [12, 8] : []); ctx.lineWidth = 4; ctx.stroke(); ctx.shadowBlur = 0;
   }
   ctx.setLineDash([]);
   function mark(point, text, shape, color) {
     const [x, y] = pixel(point);
-    ctx.fillStyle = color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.fillStyle = color + '2e'; ctx.fill();
+    ctx.fillStyle = color; ctx.strokeStyle = '#0a1826'; ctx.lineWidth = 3; ctx.shadowColor = color; ctx.shadowBlur = 16;
     ctx.beginPath();
     if (shape === 'square') ctx.rect(x - 8, y - 8, 16, 16);
     else if (shape === 'diamond') { ctx.moveTo(x, y - 10); ctx.lineTo(x + 10, y); ctx.lineTo(x, y + 10); ctx.lineTo(x - 10, y); ctx.closePath(); }
     else ctx.arc(x, y, 9, 0, Math.PI * 2);
-    ctx.fill(); ctx.stroke();
+    ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
     ctx.font = '600 13px Segoe UI, system-ui'; ctx.textAlign = 'center';
     const label = text.length > 28 ? text.slice(0, 27) + '…' : text;
     const w = ctx.measureText(label).width + 12;
-    ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.strokeStyle = '#cfd8e3'; ctx.lineWidth = 1;
+    ctx.fillStyle = 'rgba(10,24,38,.88)'; ctx.strokeStyle = 'rgba(148,184,214,.3)'; ctx.lineWidth = 1;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 36, w, 20, 6); else ctx.rect(x - w / 2, y - 36, w, 20);
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#0f1c2b'; ctx.fillText(label, x, y - 21);
+    ctx.fillStyle = '#e2ecf5'; ctx.fillText(label, x, y - 21);
   }
-  warehouses.forEach(row => mark(row.location, row.name, 'square', '#1d4ed8'));
-  requests.forEach(row => mark(row.location, row.name, 'circle', '#0f766e'));
-  if (simulated()) orders.filter(row => row.status === 'dispatched').forEach(row => mark(vehiclePoint(row), row.assignment.vehicle.id, 'diamond', '#d97706'));
-  else vehicles.forEach(row => mark(row.location, row.id, 'diamond', '#d97706'));
+  warehouses.forEach(row => mark(row.location, row.name, 'square', '#60a5fa'));
+  requests.forEach(row => mark(row.location, row.name, 'circle', '#2dd4bf'));
+  if (simulated()) orders.filter(row => row.status === 'dispatched').forEach(row => mark(vehiclePoint(row), row.assignment.vehicle.id, 'diamond', '#fbbf24'));
+  else vehicles.forEach(row => mark(row.location, row.id, 'diamond', '#fbbf24'));
 }
 
 function drawGoogle(orders, requests) {
@@ -1789,6 +1917,8 @@ async function login(email, password) {
 }
 
 function wire() {
+  tickClock();
+  setInterval(tickClock, 30000);
   $('login-form').addEventListener('submit', event => {
     event.preventDefault();
     login($('login-email').value.trim(), $('login-password').value);

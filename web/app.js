@@ -30,6 +30,7 @@ const VIEWS = {
   agents: 'AI agents', field: 'Field setup', users: 'Users'
 };
 const VIEW_ROLE = { plan: 'operator', field: 'operator', users: 'admin' };
+const AGENT_ICONS = { Coordinator: '🧭', Demand: '📝', 'Weather & Hazard': '🌦', Inventory: '📦', Fleet: '🚚', Route: '🗺', Dispatch: '✅' };
 const PIPELINE = [['Coordinator'], ['Demand', 'Weather & Hazard', 'Inventory', 'Fleet'], ['Route'], ['Dispatch']];
 
 let config = { mock: true };
@@ -139,9 +140,49 @@ function render() {
   renderQueue(pending);
   renderDeliveries(orders);
   renderSide(requests);
+  renderHero(orders, pending, moving);
   renderExplanations(orders);
   renderAgents();
   if (map) drawGoogle(orders, requests); else drawDiagram(orders, requests);
+}
+
+function weatherIcon(condition = '') {
+  const text = condition.toLowerCase();
+  if (/thunder/.test(text)) return '⛈';
+  if (/rain|drizzle|shower/.test(text)) return '🌧';
+  if (/fog|mist/.test(text)) return '🌫';
+  if (/snow/.test(text)) return '❄';
+  if (/partly|mostly clear/.test(text)) return '⛅';
+  if (/cloud|overcast/.test(text)) return '☁';
+  if (/clear|sun/.test(text)) return '☀';
+  return '🌡';
+}
+
+function renderHero(orders, pending, moving) {
+  const cards = Object.fromEntries((mission?.reasoning ?? []).map(card => [card.agent, card]));
+  const status = !mission ? ['Standing by', ''] : pending.length ? [pending.length + ' awaiting approval', 'alert']
+    : moving.length ? [moving.length + ' truck' + (moving.length === 1 ? '' : 's') + ' on the road', 'on'] : ['Mission active', 'on'];
+  write('hero-status', status[0]);
+  $('hero-status').className = 'live-pill ' + status[1];
+  const agents = PIPELINE.flat().map(name => {
+    const card = cards[name];
+    let state = card ? 'done' : '';
+    let note = card ? (card.engine.length > 26 ? card.engine.slice(0, 25) + '…' : card.engine) : 'Idle';
+    if (name === 'Dispatch' && card) {
+      state = pending.length ? 'wait' : 'done';
+      note = pending.length ? 'Waiting for approval' : moving.length ? 'Tracking ' + moving.length + ' delivery' : 'Queue clear';
+    }
+    return { name, state, note };
+  });
+  if (!keyed($('hero-agents'), agents)) return;
+  $('hero-agents').replaceChildren(...agents.map(agent => h('li', { class: agent.state },
+    h('span', { class: 'ico', 'aria-hidden': 'true', text: AGENT_ICONS[agent.name] }),
+    h('span', {}, h('b', { text: agent.name }), h('small', { text: agent.note })),
+    h('span', { class: 'dot', 'aria-hidden': 'true' }))));
+}
+
+function tickClock() {
+  write('hero-clock', new Date().toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }));
 }
 
 function renderQueue(pending) {
@@ -200,7 +241,8 @@ function renderSide(requests) {
     $('conditions').replaceChildren(...weather.map(([id, reading]) => {
       const place = requests.find(request => request.id === id)?.name ?? id;
       return h('div', { class: 'wx' },
-        h('div', {}, h('b', { text: place }), h('small', { text: reading.condition + ' · ' + reading.source })),
+        h('div', { class: 'wx-left' }, h('span', { class: 'wx-icon', 'aria-hidden': 'true', text: weatherIcon(reading.condition) }),
+          h('div', {}, h('b', { text: place }), h('small', { text: reading.condition + ' · ' + reading.source }))),
         h('strong', { text: reading.temperature === null || reading.temperature === undefined ? '–' : reading.temperature + ' °C' }));
     }));
     if (!weather.length) $('conditions').append(h('p', { class: 'muted small', text: 'No shelters yet.' }));
@@ -340,12 +382,14 @@ function drawDiagram(orders, requests) {
     ...orders.flatMap(row => row.route?.path ?? []), ...hazards.flatMap(row => row.polygon ?? [row.center])
   ];
   ctx.clearRect(0, 0, width, height);
-  ctx.fillStyle = '#eef3f8'; ctx.fillRect(0, 0, width, height);
-  ctx.strokeStyle = '#dde5ee'; ctx.lineWidth = 1;
+  const glow = ctx.createRadialGradient(width * .5, height * .45, 10, width * .5, height * .5, width * .7);
+  glow.addColorStop(0, '#10263a'); glow.addColorStop(1, '#08131f');
+  ctx.fillStyle = glow; ctx.fillRect(0, 0, width, height);
+  ctx.strokeStyle = 'rgba(148,184,214,.07)'; ctx.lineWidth = 1;
   for (let x = 0; x < width; x += 40) { ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, height); ctx.stroke(); }
   for (let y = 0; y < height; y += 40) { ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(width, y); ctx.stroke(); }
   if (!points.length) {
-    ctx.fillStyle = '#5d6b7c'; ctx.font = '600 17px Segoe UI, system-ui'; ctx.textAlign = 'center';
+    ctx.fillStyle = '#8fa7bc'; ctx.font = '600 17px Segoe UI, system-ui'; ctx.textAlign = 'center';
     ctx.fillText('Plan a request to see depots, shelters and routes', width / 2, height / 2);
     return;
   }
@@ -357,39 +401,41 @@ function drawDiagram(orders, requests) {
   for (const hazard of hazards) {
     if (hazard.polygon) { line(hazard.polygon); ctx.closePath(); }
     else { ctx.beginPath(); ctx.arc(...pixel(hazard.center), hazard.radius_m / 111195 * scale, 0, Math.PI * 2); }
-    ctx.fillStyle = 'rgba(220,38,38,.18)'; ctx.strokeStyle = '#dc2626'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
-    ctx.fill(); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = 'rgba(248,113,113,.16)'; ctx.strokeStyle = '#f87171'; ctx.lineWidth = 2; ctx.setLineDash([6, 4]);
+    ctx.shadowColor = '#f87171'; ctx.shadowBlur = 14; ctx.fill(); ctx.stroke(); ctx.setLineDash([]); ctx.shadowBlur = 0;
   }
   for (const order of orders.filter(row => row.route && row.status !== 'rejected')) {
     const changed = mission.affected.includes(order.id);
     line(order.route.path);
-    ctx.strokeStyle = 'rgba(255,255,255,.9)'; ctx.lineWidth = 9; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.setLineDash([]); ctx.stroke();
+    const color = changed ? '#fbbf24' : order.status === 'delivered' ? '#4ade80' : '#2dd4bf';
+    ctx.strokeStyle = color + '33'; ctx.lineWidth = 12; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; ctx.setLineDash([]); ctx.stroke();
     line(order.route.path);
-    ctx.strokeStyle = changed ? '#d97706' : order.status === 'delivered' ? '#22c55e' : '#0f766e';
-    ctx.setLineDash(changed ? [12, 8] : []); ctx.lineWidth = 5; ctx.stroke();
+    ctx.strokeStyle = color; ctx.shadowColor = color; ctx.shadowBlur = 12;
+    ctx.setLineDash(changed ? [12, 8] : []); ctx.lineWidth = 4; ctx.stroke(); ctx.shadowBlur = 0;
   }
   ctx.setLineDash([]);
   function mark(point, text, shape, color) {
     const [x, y] = pixel(point);
-    ctx.fillStyle = color; ctx.strokeStyle = '#fff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(x, y, 17, 0, Math.PI * 2); ctx.fillStyle = color + '2e'; ctx.fill();
+    ctx.fillStyle = color; ctx.strokeStyle = '#0a1826'; ctx.lineWidth = 3; ctx.shadowColor = color; ctx.shadowBlur = 16;
     ctx.beginPath();
     if (shape === 'square') ctx.rect(x - 8, y - 8, 16, 16);
     else if (shape === 'diamond') { ctx.moveTo(x, y - 10); ctx.lineTo(x + 10, y); ctx.lineTo(x, y + 10); ctx.lineTo(x - 10, y); ctx.closePath(); }
     else ctx.arc(x, y, 9, 0, Math.PI * 2);
-    ctx.fill(); ctx.stroke();
+    ctx.fill(); ctx.shadowBlur = 0; ctx.stroke();
     ctx.font = '600 13px Segoe UI, system-ui'; ctx.textAlign = 'center';
     const label = text.length > 28 ? text.slice(0, 27) + '…' : text;
     const w = ctx.measureText(label).width + 12;
-    ctx.fillStyle = 'rgba(255,255,255,.95)'; ctx.strokeStyle = '#cfd8e3'; ctx.lineWidth = 1;
+    ctx.fillStyle = 'rgba(10,24,38,.88)'; ctx.strokeStyle = 'rgba(148,184,214,.3)'; ctx.lineWidth = 1;
     ctx.beginPath();
     if (ctx.roundRect) ctx.roundRect(x - w / 2, y - 36, w, 20, 6); else ctx.rect(x - w / 2, y - 36, w, 20);
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#0f1c2b'; ctx.fillText(label, x, y - 21);
+    ctx.fillStyle = '#e2ecf5'; ctx.fillText(label, x, y - 21);
   }
-  warehouses.forEach(row => mark(row.location, row.name, 'square', '#1d4ed8'));
-  requests.forEach(row => mark(row.location, row.name, 'circle', '#0f766e'));
-  if (simulated()) orders.filter(row => row.status === 'dispatched').forEach(row => mark(vehiclePoint(row), row.assignment.vehicle.id, 'diamond', '#d97706'));
-  else vehicles.forEach(row => mark(row.location, row.id, 'diamond', '#d97706'));
+  warehouses.forEach(row => mark(row.location, row.name, 'square', '#60a5fa'));
+  requests.forEach(row => mark(row.location, row.name, 'circle', '#2dd4bf'));
+  if (simulated()) orders.filter(row => row.status === 'dispatched').forEach(row => mark(vehiclePoint(row), row.assignment.vehicle.id, 'diamond', '#fbbf24'));
+  else vehicles.forEach(row => mark(row.location, row.id, 'diamond', '#fbbf24'));
 }
 
 function drawGoogle(orders, requests) {
@@ -612,6 +658,8 @@ async function login(email, password) {
 }
 
 function wire() {
+  tickClock();
+  setInterval(tickClock, 30000);
   $('login-form').addEventListener('submit', event => {
     event.preventDefault();
     login($('login-email').value.trim(), $('login-password').value);

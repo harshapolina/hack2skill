@@ -83,31 +83,40 @@
       <main id="main" tabindex="-1">
         <!-- Overview -->
         <section id="view-overview" class="view" aria-label="Overview">
-          <div class="toolbar">
-            <p id="explanation" class="lead">Load a mission or plan a request.</p>
-            <div class="actions operator-only">
-              <button id="return-live" class="btn" hidden>Return to live</button>
-              <button id="demo" class="btn">Reset demo mission</button>
-              <button id="flood" class="btn danger">Simulate flood</button>
+          <section class="hero-card" aria-labelledby="hero-title">
+            <div class="hero-main">
+              <div class="hero-meta"><span id="hero-status" class="live-pill">Standing by</span><span id="hero-clock" class="hero-clock"></span></div>
+              <h2 id="hero-title">Hyderabad relief operations</h2>
+              <p id="explanation" class="hero-lead">Load a mission or plan a request.</p>
+              <div class="actions operator-only">
+                <a class="btn glass-primary" href="#plan"><span aria-hidden="true">＋</span> New request</a>
+                <button id="return-live" class="btn glass" hidden>Return to live</button>
+                <button id="demo" class="btn glass">Reset demo</button>
+                <button id="flood" class="btn glass danger-glass"><span aria-hidden="true">🌊</span> Simulate flood</button>
+              </div>
             </div>
-          </div>
+            <div class="hero-side">
+              <p class="hero-side-title">Agent network</p>
+              <ul id="hero-agents" class="hero-agents" aria-label="Agent status"></ul>
+            </div>
+          </section>
           <div class="kpis" aria-label="Mission summary">
-            <div class="kpi"><span>People served</span><strong id="people">0</strong><small id="people-sub">across 0 shelters</small></div>
-            <div class="kpi"><span>Supply units planned</span><strong id="units">0</strong><small>from nearby depots</small></div>
-            <div class="kpi warn"><span>Awaiting approval</span><strong id="pending">0</strong><small>orders need a decision</small></div>
-            <div class="kpi good"><span>In transit</span><strong id="active">0</strong><small id="delivered-sub">0 delivered</small></div>
+            <div class="kpi"><span class="kpi-icon teal" aria-hidden="true">👥</span><div><span>People served</span><strong id="people">0</strong><small id="people-sub">across 0 shelters</small></div></div>
+            <div class="kpi"><span class="kpi-icon blue" aria-hidden="true">📦</span><div><span>Supply units planned</span><strong id="units">0</strong><small>from nearby depots</small></div></div>
+            <div class="kpi"><span class="kpi-icon amber" aria-hidden="true">⏳</span><div><span>Awaiting approval</span><strong id="pending">0</strong><small>orders need a decision</small></div></div>
+            <div class="kpi"><span class="kpi-icon green" aria-hidden="true">🚚</span><div><span>In transit</span><strong id="active">0</strong><small id="delivered-sub">0 delivered</small></div></div>
           </div>
           <div class="grid-2">
             <section class="card map-card" aria-labelledby="map-title">
-              <div class="card-head"><div><h2 id="map-title">Operations map</h2><p id="map-caption" class="muted small">Depots, shelters, routes and hazard zones</p></div><span id="revision" class="badge soft">No mission</span></div>
+              <div class="card-head"><div><h2 id="map-title">Operations map</h2><p id="map-caption" class="small">Depots, shelters, routes and hazard zones</p></div><span id="revision" class="badge map-badge">No mission</span></div>
               <div id="google-map" hidden></div>
               <canvas id="map" width="900" height="470" role="img" aria-label="Map of depots, shelters, routes and hazards. The delivery register on the Approvals page lists the same information."></canvas>
               <ul class="legend"><li><i class="lg depot"></i>Depot</li><li><i class="lg shelter"></i>Shelter</li><li><i class="lg truck"></i>Vehicle</li><li><i class="lg route"></i>Route</li><li><i class="lg reroute"></i>Re-routed</li><li><i class="lg hazard"></i>Hazard</li></ul>
             </section>
             <div class="stack">
-              <section class="card" aria-labelledby="weather-title"><h2 id="weather-title">Live conditions</h2><div id="conditions" class="conditions"></div></section>
-              <section class="card" aria-labelledby="alerts-title"><h2 id="alerts-title">Alerts</h2><ul id="alerts" class="alerts" aria-live="assertive" aria-atomic="true"></ul></section>
-              <section class="card" aria-labelledby="activity-title"><h2 id="activity-title">Agent activity</h2><ol id="activity" class="feed"></ol></section>
+              <section class="card" aria-labelledby="weather-title"><div class="card-title"><h2 id="weather-title">Live conditions</h2><span class="badge soft">Open-Meteo</span></div><div id="conditions" class="conditions"></div></section>
+              <section class="card" aria-labelledby="alerts-title"><div class="card-title"><h2 id="alerts-title">Alerts</h2></div><ul id="alerts" class="alerts" aria-live="assertive" aria-atomic="true"></ul></section>
+              <section class="card" aria-labelledby="activity-title"><div class="card-title"><h2 id="activity-title">Agent activity</h2><span class="badge soft">Latest first</span></div><ol id="activity" class="feed"></ol></section>
             </div>
           </div>
         </section>
