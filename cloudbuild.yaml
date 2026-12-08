@@ -1,0 +1,20 @@
+steps:
+  - name: gcr.io/cloud-builders/docker
+    args: [build, -t, '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/reliefnet:$BUILD_ID', .]
+  - name: gcr.io/cloud-builders/docker
+    args: [push, '${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/reliefnet:$BUILD_ID']
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args:
+      - run
+      - deploy
+      - reliefnet
+      - '--image=${_REGION}-docker.pkg.dev/$PROJECT_ID/${_REPOSITORY}/reliefnet:$BUILD_ID'
+      - '--region=${_REGION}'
+      - --min-instances=1
+      - --max-instances=1
+      - --set-env-vars=USE_MOCKS=true
+      - --set-secrets=GOOGLE_API_KEY=GOOGLE_API_KEY:latest,GOOGLE_MAPS_API_KEY=GOOGLE_MAPS_API_KEY:latest,OPERATOR_KEY=OPERATOR_KEY:latest,SCHEDULER_KEY=SCHEDULER_KEY:latest
+substitutions:
+  _REGION: asia-south1
+  _REPOSITORY: reliefnet

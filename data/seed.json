@@ -1,0 +1,28 @@
+{
+  "city": "Hyderabad, Telangana",
+  "warehouses": [
+    {"id":"west","name":"Gachibowli relief depot","location":{"lat":17.44,"lon":78.38},"stock":{"Water":440,"Food packs":320,"Blankets":100,"Hygiene kits":100,"Medicine":160}},
+    {"id":"miyapur","name":"Miyapur relief depot","location":{"lat":17.4968,"lon":78.3614},"stock":{"Water":600,"Food packs":400,"Blankets":150,"Hygiene kits":120,"Medicine":80}},
+    {"id":"kompally","name":"Kompally relief depot","location":{"lat":17.536,"lon":78.487},"stock":{"Water":500,"Food packs":350,"Blankets":200,"Hygiene kits":100,"Medicine":60}},
+    {"id":"secunderabad","name":"Secunderabad relief depot","location":{"lat":17.4399,"lon":78.4983},"stock":{"Water":800,"Food packs":600,"Blankets":250,"Hygiene kits":200,"Medicine":200}},
+    {"id":"uppal","name":"Uppal relief depot","location":{"lat":17.4058,"lon":78.5591},"stock":{"Water":500,"Food packs":400,"Blankets":150,"Hygiene kits":120,"Medicine":100}},
+    {"id":"lb-nagar","name":"LB Nagar relief depot","location":{"lat":17.3457,"lon":78.5522},"stock":{"Water":550,"Food packs":400,"Blankets":180,"Hygiene kits":140,"Medicine":90}},
+    {"id":"shamshabad","name":"Shamshabad relief depot","location":{"lat":17.2403,"lon":78.4294},"stock":{"Water":400,"Food packs":300,"Blankets":120,"Hygiene kits":80,"Medicine":70}}
+  ],
+  "fleet": [
+    {"id":"VAN-01","location":{"lat":17.44,"lon":78.38},"capacity":70,"available":true},
+    {"id":"VAN-02","location":{"lat":17.44,"lon":78.38},"capacity":130,"available":true},
+    {"id":"TRUCK-03","location":{"lat":17.42,"lon":78.375},"capacity":600,"available":true},
+    {"id":"TRUCK-04","location":{"lat":17.4968,"lon":78.3614},"capacity":500,"available":true},
+    {"id":"TRUCK-05","location":{"lat":17.536,"lon":78.487},"capacity":500,"available":true},
+    {"id":"TRUCK-06","location":{"lat":17.4399,"lon":78.4983},"capacity":600,"available":true},
+    {"id":"VAN-07","location":{"lat":17.4399,"lon":78.4983},"capacity":150,"available":true},
+    {"id":"TRUCK-08","location":{"lat":17.4058,"lon":78.5591},"capacity":500,"available":true},
+    {"id":"TRUCK-09","location":{"lat":17.3457,"lon":78.5522},"capacity":500,"available":true},
+    {"id":"TRUCK-10","location":{"lat":17.2403,"lon":78.4294},"capacity":500,"available":true}
+  ],
+  "shelters": [
+    {"id":"a","name":"Location A","location":{"lat":17.46,"lon":78.42},"people":10,"items":["Water","Food packs","Blankets","Hygiene kits"],"priority":"HIGH"},
+    {"id":"b","name":"Location B","location":{"lat":17.415,"lon":78.425},"people":20,"items":["Water","Food packs","Blankets","Hygiene kits"],"priority":"MEDIUM"}
+  ]
+}

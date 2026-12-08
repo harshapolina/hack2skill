@@ -1,0 +1,248 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="ReliefNet: AI agents that plan, route and track disaster relief deliveries in Hyderabad.">
+  <meta name="theme-color" content="#0b1b2b">
+  <title>ReliefNet · Emergency Operations</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="/assets/app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to main content</a>
+
+  <!-- Sign-in -->
+  <div id="auth-screen" class="auth" hidden>
+    <section class="auth-brand" aria-hidden="true">
+      <div class="logo-row"><span class="logo">✚</span><span>ReliefNet</span></div>
+      <h2>Relief supplies, planned by agents.<br>Approved by people.</h2>
+      <ul class="auth-points">
+        <li><b>7 specialised agents</b><span>Demand, weather, inventory, fleet, route and dispatch, run by a coordinator.</span></li>
+        <li><b>Live conditions</b><span>Real weather, road routing and your exact device location.</span></li>
+        <li><b>Human in control</b><span>No truck leaves until an operator approves the order.</span></li>
+      </ul>
+      <p class="auth-foot">Hyderabad emergency operations</p>
+    </section>
+    <main class="auth-panel">
+      <form id="login-form" class="auth-card" novalidate>
+        <div class="logo-row mobile-only" aria-hidden="true"><span class="logo">✚</span><span>ReliefNet</span></div>
+        <h1>Sign in</h1>
+        <p class="muted">Use your ReliefNet operations account.</p>
+        <label for="login-email">Email</label>
+        <input id="login-email" type="email" autocomplete="username" required maxlength="120">
+        <label for="login-password">Password</label>
+        <input id="login-password" type="password" autocomplete="current-password" required maxlength="200">
+        <p id="login-error" class="form-error" role="alert"></p>
+        <button id="login-submit" class="btn primary block">Sign in</button>
+        <div id="demo-accounts" class="demo-accounts" hidden>
+          <p class="muted small">Demo workspace · choose an account (password <code id="demo-password"></code>)</p>
+          <div id="demo-buttons" class="demo-buttons"></div>
+        </div>
+      </form>
+    </main>
+  </div>
+
+  <!-- Application -->
+  <div id="app" class="shell" hidden>
+    <aside class="sidebar" aria-label="Main navigation">
+      <div class="logo-row"><span class="logo" aria-hidden="true">✚</span><span>ReliefNet</span></div>
+      <nav id="nav">
+        <a href="#overview" data-view="overview"><span aria-hidden="true">◫</span>Overview</a>
+        <a href="#plan" data-view="plan" data-role="operator"><span aria-hidden="true">＋</span>Plan request</a>
+        <a href="#approvals" data-view="approvals"><span aria-hidden="true">✓</span>Approvals<em id="nav-pending" class="count" hidden></em></a>
+        <a href="#assignments" data-view="assignments"><span aria-hidden="true">⇄</span>Assignments</a>
+        <a href="#agents" data-view="agents"><span aria-hidden="true">◎</span>AI agents</a>
+        <a href="#field" data-view="field" data-role="operator" data-live="1"><span aria-hidden="true">⌖</span>Field setup</a>
+        <a href="#users" data-view="users" data-role="admin"><span aria-hidden="true">☰</span>Users</a>
+      </nav>
+      <div class="sidebar-foot">
+        <p class="small">AI engine</p>
+        <p id="engine" class="engine">Checking…</p>
+      </div>
+    </aside>
+
+    <div class="content">
+      <header class="topbar">
+        <div>
+          <p class="kicker">Hyderabad emergency operations</p>
+          <h1 id="view-title">Overview</h1>
+        </div>
+        <div class="topbar-right">
+          <span id="mode" class="badge">Connecting…</span>
+          <div class="user">
+            <span id="user-avatar" class="avatar" aria-hidden="true"></span>
+            <span class="user-text"><b id="user-name"></b><small id="user-role"></small></span>
+          </div>
+          <button id="logout" class="btn ghost">Sign out</button>
+        </div>
+      </header>
+
+      <div id="notice" class="toast" role="status" aria-live="polite"></div>
+
+      <main id="main" tabindex="-1">
+        <!-- Overview -->
+        <section id="view-overview" class="view" aria-label="Overview">
+          <div class="toolbar">
+            <p id="explanation" class="lead">Load a mission or plan a request.</p>
+            <div class="actions operator-only">
+              <button id="return-live" class="btn" hidden>Return to live</button>
+              <button id="demo" class="btn">Reset demo mission</button>
+              <button id="flood" class="btn danger">Simulate flood</button>
+            </div>
+          </div>
+          <div class="kpis" aria-label="Mission summary">
+            <div class="kpi"><span>People served</span><strong id="people">0</strong><small id="people-sub">across 0 shelters</small></div>
+            <div class="kpi"><span>Supply units planned</span><strong id="units">0</strong><small>from nearby depots</small></div>
+            <div class="kpi warn"><span>Awaiting approval</span><strong id="pending">0</strong><small>orders need a decision</small></div>
+            <div class="kpi good"><span>In transit</span><strong id="active">0</strong><small id="delivered-sub">0 delivered</small></div>
+          </div>
+          <div class="grid-2">
+            <section class="card map-card" aria-labelledby="map-title">
+              <div class="card-head"><div><h2 id="map-title">Operations map</h2><p id="map-caption" class="muted small">Depots, shelters, routes and hazard zones</p></div><span id="revision" class="badge soft">No mission</span></div>
+              <div id="google-map" hidden></div>
+              <canvas id="map" width="900" height="470" role="img" aria-label="Map of depots, shelters, routes and hazards. The delivery register on the Approvals page lists the same information."></canvas>
+              <ul class="legend"><li><i class="lg depot"></i>Depot</li><li><i class="lg shelter"></i>Shelter</li><li><i class="lg truck"></i>Vehicle</li><li><i class="lg route"></i>Route</li><li><i class="lg reroute"></i>Re-routed</li><li><i class="lg hazard"></i>Hazard</li></ul>
+            </section>
+            <div class="stack">
+              <section class="card" aria-labelledby="weather-title"><h2 id="weather-title">Live conditions</h2><div id="conditions" class="conditions"></div></section>
+              <section class="card" aria-labelledby="alerts-title"><h2 id="alerts-title">Alerts</h2><ul id="alerts" class="alerts" aria-live="assertive" aria-atomic="true"></ul></section>
+              <section class="card" aria-labelledby="activity-title"><h2 id="activity-title">Agent activity</h2><ol id="activity" class="feed"></ol></section>
+            </div>
+          </div>
+        </section>
+
+        <!-- Plan -->
+        <section id="view-plan" class="view" aria-label="Plan request" hidden>
+          <div class="grid-plan">
+            <form id="request" class="card form-card">
+              <h2>New relief request</h2>
+              <p class="muted small">Pick a ready-made report or build one. The Demand agent turns it into exact quantities.</p>
+              <label for="preset">Quick report</label>
+              <select id="preset">
+                <option value="">Custom report (use the builder)</option>
+                <option value="Flood shelter: 120 people need water, food, medicine and blankets. Urgent.">Flood shelter · 120 people · water, food, medicine, blankets</option>
+                <option value="Medical camp: 40 people need medicine and water.">Medical camp · 40 people · medicine, water</option>
+                <option value="Displaced families: 60 people need food, blankets and hygiene kits.">Displaced families · 60 people · food, blankets, hygiene</option>
+                <option value="Elderly care home: 25 people need medicine and food. Critical, residents cannot move.">Elderly care home · 25 people · medicine, food (critical)</option>
+                <option value="Children's shelter: 80 people need water, food and hygiene kits.">Children's shelter · 80 people · water, food, hygiene</option>
+                <option value="Trapped residents: 15 people need water, food and medicine. Critical, injured people.">Trapped residents · 15 people · water, food, medicine (critical)</option>
+              </select>
+              <fieldset class="builder"><legend>Report builder</legend>
+                <div class="row-2">
+                  <div><label for="build-people">People</label><input id="build-people" type="number" min="1" max="100000" value="40"></div>
+                  <div><label for="build-urgency">Urgency</label>
+                    <select id="build-urgency"><option value="">Normal</option><option value="Urgent.">Urgent</option><option value="Critical, people trapped or injured.">Critical · trapped or injured</option></select></div>
+                </div>
+                <div class="chips" role="group" aria-label="Supplies needed">
+                  <label><input type="checkbox" name="supply" value="water" checked><span>Water</span></label>
+                  <label><input type="checkbox" name="supply" value="food" checked><span>Food</span></label>
+                  <label><input type="checkbox" name="supply" value="medicine"><span>Medicine</span></label>
+                  <label><input type="checkbox" name="supply" value="blankets"><span>Blankets</span></label>
+                  <label><input type="checkbox" name="supply" value="hygiene kits"><span>Hygiene kits</span></label>
+                </div>
+              </fieldset>
+              <fieldset class="builder"><legend>Shelter location</legend>
+                <button type="button" id="use-location" class="btn primary"><span aria-hidden="true">📍</span> Use my exact location</button>
+                <label for="request-address">Or type a Hyderabad address</label>
+                <input id="request-address" maxlength="160" autocomplete="off" placeholder="e.g. Ameerpet, Charminar, Kukatpally">
+                <p id="location-status" class="muted small" role="status">Recommended: share your exact device location so the nearest depots are used.</p>
+              </fieldset>
+              <label for="report">Field report</label>
+              <textarea id="report" minlength="1" maxlength="600" rows="3" required></textarea>
+              <button id="plan-submit" class="btn primary block">Plan with AI agents</button>
+            </form>
+            <section class="card" aria-labelledby="pipeline-title">
+              <h2 id="pipeline-title">What happens when you plan</h2>
+              <ol class="steps">
+                <li><b>Demand</b> reads the report (Gemini when configured) and computes quantities.</li>
+                <li><b>Weather &amp; Hazard</b>, <b>Fleet</b> and <b>Inventory</b> run in parallel: live weather, free vehicles, nearest stocked depots.</li>
+                <li><b>Coordinator</b> picks the shortest vehicle → depot → shelter trip that carries the full load.</li>
+                <li><b>Route</b> gets a real road route and rejects any that cross a hazard zone.</li>
+                <li><b>Dispatch</b> waits for your approval, then reserves stock and sends the truck.</li>
+              </ol>
+              <div id="plan-result" class="plan-result" hidden></div>
+            </section>
+          </div>
+        </section>
+
+        <!-- Approvals -->
+        <section id="view-approvals" class="view" aria-label="Approvals" hidden>
+          <section class="card" aria-labelledby="queue-title">
+            <div class="card-head"><div><h2 id="queue-title">Pending approval</h2><p id="queue-help" class="muted small">Check supply, vehicle and local road conditions before approving.</p></div></div>
+            <div class="table"><table><caption class="sr-only">Proposed dispatch orders</caption><thead><tr><th scope="col">Shelter</th><th scope="col">Vehicle and depot</th><th scope="col">Supplies</th><th scope="col">Route</th><th scope="col">Decision</th></tr></thead><tbody id="queue"></tbody></table></div>
+          </section>
+          <section class="card" aria-labelledby="deliveries-title">
+            <h2 id="deliveries-title">Delivery register</h2>
+            <div class="table"><table><caption class="sr-only">All orders, a text alternative to the map</caption><thead><tr><th scope="col">Shelter</th><th scope="col">Vehicle</th><th scope="col">Route</th><th scope="col">Status</th></tr></thead><tbody id="deliveries"></tbody></table></div>
+          </section>
+        </section>
+
+        <!-- Assignments -->
+        <section id="view-assignments" class="view" aria-label="Assignments" hidden>
+          <p class="lead">Why each vehicle and depot was chosen, the alternatives compared, and the delivery log.</p>
+          <div id="explain" class="explain-list"></div>
+        </section>
+
+        <!-- Agents -->
+        <section id="view-agents" class="view" aria-label="AI agents" hidden>
+          <section class="card" aria-labelledby="flow-title">
+            <div class="card-head"><div><h2 id="flow-title">Agent network</h2><p class="muted small">Select an agent to read its inputs, reasoning steps and decision.</p></div></div>
+            <div id="pipeline" class="pipeline"></div>
+          </section>
+          <div id="reasoning" class="reasoning"></div>
+        </section>
+
+        <!-- Field setup (live mode) -->
+        <section id="view-field" class="view" aria-label="Field setup" hidden>
+          <section class="card"><div class="card-head"><div><h2>Live field records</h2><p class="muted small">Connect warehouse stock, vehicle GPS and shelter addresses.</p></div><span id="feed-status" class="badge soft">Checking</span></div>
+            <p id="field-notice" class="muted small" role="status"></p>
+            <div class="setup-grid">
+              <form id="depot-form" class="sub-card"><h3>1. Add warehouse</h3>
+                <label>Warehouse ID<input name="id" maxlength="40" required></label>
+                <label>Warehouse name<input name="name" maxlength="60" required></label>
+                <label>Street address and city<input name="address" maxlength="160" required></label>
+                <label>Verified stock<textarea name="stock" rows="3" maxlength="1000" required placeholder="Water: 100&#10;Food packs: 80"></textarea></label>
+                <button class="btn">Save warehouse</button>
+              </form>
+              <form id="vehicle-form" class="sub-card"><h3>2. Connect vehicle GPS</h3>
+                <label>Vehicle ID<input name="id" maxlength="40" required></label>
+                <label>Capacity in item units<input name="capacity" type="number" min="1" max="100000" required></label>
+                <button class="btn" name="action" value="register">Register and create driver link</button>
+                <button class="btn ghost" name="action" value="link" formnovalidate>Link for existing vehicle</button>
+                <div id="driver-link" hidden><label>Private driver link<input id="driver-url" readonly></label><p class="muted small">Open on the vehicle’s phone and keep it open while sharing GPS.</p></div>
+              </form>
+              <form id="location-form" class="sub-card"><h3>3. Check shelter conditions</h3>
+                <label>Shelter address and city<input name="address" maxlength="160" required></label>
+                <button class="btn">Find shelter and weather</button><p id="location-result" class="muted small"></p>
+              </form>
+            </div>
+            <div class="table"><table><caption>Live fleet · latest GPS reports</caption><thead><tr><th scope="col">Vehicle</th><th scope="col">Capacity</th><th scope="col">Availability</th><th scope="col">Last GPS position</th></tr></thead><tbody id="field-fleet"></tbody></table></div>
+          </section>
+        </section>
+
+        <!-- Users -->
+        <section id="view-users" class="view" aria-label="Users" hidden>
+          <div class="grid-plan">
+            <section class="card" aria-labelledby="users-title">
+              <h2 id="users-title">Accounts</h2>
+              <div class="table"><table><caption class="sr-only">ReliefNet accounts and roles</caption><thead><tr><th scope="col">Name</th><th scope="col">Email</th><th scope="col">Role</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead><tbody id="users"></tbody></table></div>
+            </section>
+            <form id="user-form" class="card form-card">
+              <h2>Add account</h2>
+              <label for="new-name">Full name</label><input id="new-name" maxlength="60" required autocomplete="off">
+              <label for="new-email">Email</label><input id="new-email" type="email" maxlength="120" required autocomplete="off">
+              <label for="new-role">Role</label>
+              <select id="new-role"><option value="viewer">Viewer · read only</option><option value="driver">Driver · read only</option><option value="operator" selected>Operator · plan and approve</option><option value="admin">Admin · plus user management</option></select>
+              <label for="new-password">Temporary password</label><input id="new-password" type="password" minlength="10" maxlength="200" required autocomplete="new-password">
+              <p class="muted small">At least 10 characters with letters and a number. Stored only as a salted scrypt hash.</p>
+              <button class="btn primary block">Create account</button>
+            </form>
+          </div>
+        </section>
+      </main>
+      <footer class="foot">Route proposals need local road-condition confirmation · Weather by <a href="https://open-meteo.com/">Open-Meteo</a> · Routing by <a href="https://routing.openstreetmap.de/about.html">FOSSGIS OSRM</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></footer>
+    </div>
+  </div>
+</body>
+</html>

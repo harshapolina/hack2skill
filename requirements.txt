@@ -1,0 +1,4 @@
+-r requirements-offline.txt
+google-adk>=1.18,<3
+google-cloud-firestore>=2.20,<3
+google-cloud-pubsub>=2.27,<3

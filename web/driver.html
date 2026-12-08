@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>ReliefNet · Vehicle GPS</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+  <script type="module" src="/assets/driver.js"></script>
+</head>
+<body>
+  <header class="topbar"><span class="logo-row"><span class="logo" aria-hidden="true">✚</span>ReliefNet</span><span class="badge">Driver GPS</span></header>
+  <main class="card driver-card"><h1>Vehicle location</h1>
+    <p>Share this device’s GPS only while it is with the assigned vehicle. Keep this page open during the trip. The workspace stores the latest reported position.</p>
+    <div class="actions"><button id="start-gps" class="btn primary">Share live GPS</button><button id="stop-gps" class="btn" disabled>Stop sharing</button></div>
+    <p id="gps-status" role="status" aria-live="polite">GPS sharing is off.</p>
+  </main>
+</body>
+</html>

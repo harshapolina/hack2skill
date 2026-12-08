@@ -1,0 +1,25 @@
+from .maps import GoogleMaps
+from functools import lru_cache
+from typing import Protocol
+
+
+@lru_cache(maxsize=128)
+def cached_geocode(maps: GoogleMaps, address: str) -> dict:
+    """Resolve and cache submitted addresses by provider instance."""
+    return maps.geocode(address)
+
+
+class Geocoder(Protocol):
+    def geocode(self, address: str) -> dict:
+        """Resolve a submitted address with the selected geocoder."""
+        ...
+
+
+class RealGeocoder:
+    def __init__(self, maps):
+        self.maps = maps
+
+    def geocode(self, address: str) -> dict:
+        """Resolve a submitted address with the selected geocoder."""
+        return cached_geocode(self.maps, " ".join(address.split()))
+
