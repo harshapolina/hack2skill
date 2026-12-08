@@ -85,11 +85,12 @@ class Mission:
 def configuration(request: Request) -> dict[str, Any]:
     """Expose the provider mode and public browser map configuration."""
     settings = request.app.state.settings
-    demo = [{"email": email, "name": name, "role": role} for email, name, role in DEMO_ACCOUNTS] if settings.mocks else []
+    show_demo = settings.mocks and request.app.state.require_sign_in  # demo logins are only useful when sign-in is on
+    demo = [{"email": email, "name": name, "role": role} for email, name, role in DEMO_ACCOUNTS] if show_demo else []
     return {"mock": settings.mocks, "public": settings.public, "mapKey": settings.maps_browser_key,
             "mapId": settings.maps_id, "gemini": request.app.state.reasoning.engine,
             "signIn": request.app.state.require_sign_in, "autopilot": getattr(request.app.state, "autopilot", False),
-            "demoAccounts": demo, "demoPassword": DEMO_PASSWORD_HINT if settings.mocks else None}
+            "demoAccounts": demo, "demoPassword": DEMO_PASSWORD_HINT if show_demo else None}
 
 
 def lookup(request: Request, key: str) -> Mission:

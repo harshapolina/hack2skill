@@ -27,6 +27,7 @@ def main():
     values = ensure_secrets(Path(__file__).with_name(".env.public"))
     if len(values["OPERATOR_KEY"]) < 24 or len(values["SESSION_SECRET"]) < 32:
         raise SystemExit("OPERATOR_KEY and SESSION_SECRET in .env.public must be long private values.")
+    environ.setdefault("REQUIRE_SIGN_IN", "true")  # real field records and driver links need accounts
     environ.update(USE_MOCKS="false", LIVE_PROVIDER="public", OPERATOR_KEY=values["OPERATOR_KEY"],
                    SESSION_SECRET=values["SESSION_SECRET"], ADMIN_EMAIL=values["ADMIN_EMAIL"],
                    ADMIN_PASSWORD=values["ADMIN_PASSWORD"])

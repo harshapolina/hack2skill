@@ -180,7 +180,8 @@ async function request(path, body) {
   accountsReady ??= seedAccounts();
   await accountsReady;
   if (path === '/api/config') {
-    return { mock: true, public: false, standalone: true, mapKey: '', demoAccounts: DEMO_ACCOUNTS, demoPassword: DEMO_PASSWORD,
+    return { mock: true, public: false, standalone: true, mapKey: '',
+      ...(SIGN_IN ? { demoAccounts: DEMO_ACCOUNTS, demoPassword: DEMO_PASSWORD } : { demoAccounts: [], demoPassword: null }),
       gemini: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser', signIn: SIGN_IN, autopilot: autopilotOn };
   }
   if (path === '/api/auth/login') return login(body);
