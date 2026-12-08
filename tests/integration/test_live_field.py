@@ -3,10 +3,11 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from fastapi.testclient import TestClient
+
+from agents.coordinator import build_plan
 from api.field import signature
 from api.main import create_app
 from api.routes import Mission
-from agents.coordinator import build_plan
 from core.config import Settings
 from core.models import Point
 from core.seed import scenario

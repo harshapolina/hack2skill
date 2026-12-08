@@ -2,6 +2,7 @@ import ast
 import json
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock
+
 import pytest
 from pydantic import ValidationError
 
@@ -11,13 +12,13 @@ from core.hazards import intersects, select_route
 from core.matching import match
 from core.models import ReliefRequest, Route
 from core.quantities import supply_quantities
-from core.seed import A, B, DEPOT, DemoProviders, scenario
+from core.seed import DEPOT, A, B, DemoProviders, scenario
 from services.reasoning import RealReasoning
 
 
 def test_daily_defaults_and_partial_families():
     items = ["Water", "Food packs", "Blankets", "Hygiene kits", "Medicine"]
-    assert supply_quantities(11, items) == dict(zip(items, [33, 22, 11, 3, 2]))
+    assert supply_quantities(11, items) == dict(zip(items, [33, 22, 11, 3, 2], strict=True))
     assert supply_quantities(4, ["Hygiene kits"]) == {"Hygiene kits": 1}
     assert supply_quantities(10, ["Medicine"]) == {"Medicine": 1}
 

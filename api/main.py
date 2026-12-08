@@ -1,24 +1,44 @@
-from typing import Awaitable, Callable
-from fastapi.responses import Response
 import json
 import logging
 import os
 from pathlib import Path
 from threading import Lock
+from typing import Awaitable, Callable
+
 from fastapi import FastAPI, Request
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.middleware.gzip import GZipMiddleware
+from fastapi.responses import FileResponse, JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
+
 from core.config import Settings
+from services.accounts import AccountStore
 from services.providers import Providers, PublicProviders
 from services.reasoning import select_reasoning
-from .routes import router
-from .field import router as field_router
+
 from .auth import router as auth_router
 from .demo import bootstrap_accounts
+from .field import router as field_router
+from .routes import router
 from .security import RateLimit, Sessions
-from services.accounts import AccountStore
 
 WEB = Path(__file__).resolve().parents[1] / "web"
+MAX_BODY_BYTES = 32768
+
+
+def rejected(request: Request, rate: RateLimit) -> JSONResponse | None:
+    """Refuse API calls that are rate limited, oversized or not JSON (non-JSON POSTs also block cross-site forms)."""
+    if not request.url.path.startswith("/api/"):
+        return None
+    if not rate.allow(request.client.host if request.client else "local"):
+        return JSONResponse({"detail": "Try again in a minute."}, status_code=429)
+    if request.method != "POST":
+        return None
+    raw = request.headers.get("content-length", "")
+    if not raw.isdecimal() or int(raw) > MAX_BODY_BYTES:
+        return JSONResponse({"detail": "Body size limit is 32 KB."}, status_code=413)
+    if request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
+        return JSONResponse({"detail": "Expected JSON."}, status_code=415)
+    return None
 
 
 def create_app(settings: Settings | None = None, maximum: int = 80) -> FastAPI:
@@ -42,6 +62,7 @@ def create_app(settings: Settings | None = None, maximum: int = 80) -> FastAPI:
     app.include_router(router)
     app.include_router(field_router)
     app.mount("/assets", StaticFiles(directory=WEB), name="assets")
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     maps = "; script-src 'self' https://maps.googleapis.com https://maps.gstatic.com; "
     maps += "img-src 'self' data: blob: https://maps.googleapis.com https://maps.gstatic.com https://*.google.com; "
     maps += "style-src 'self' 'unsafe-inline'; connect-src 'self' https://maps.googleapis.com https://maps.gstatic.com"
@@ -49,24 +70,18 @@ def create_app(settings: Settings | None = None, maximum: int = 80) -> FastAPI:
     @app.middleware("http")
     async def protections(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
         """Apply request limits, rate limiting and response headers."""
-        response = None
-        if request.url.path.startswith("/api/"):
-            if not rate.allow(request.client.host if request.client else "local"):
-                response = JSONResponse({"detail": "Try again in a minute."}, status_code=429)
-            if response is None and request.method == "POST":
-                raw = request.headers.get("content-length", "")
-                if not raw.isdecimal() or int(raw) > 32768:
-                    response = JSONResponse({"detail": "Body size limit is 32 KB."}, status_code=413)
-                elif request.headers.get("content-type", "").split(";")[0].strip() != "application/json":
-                    response = JSONResponse({"detail": "Expected JSON."}, status_code=415)
-        if response is None:
-            response = await call_next(request)
+        response = rejected(request, rate) or await call_next(request)
         policy = "default-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'"
         response.headers["Content-Security-Policy"] = policy + (maps if settings.maps_browser_key else "")
         response.headers["X-Content-Type-Options"] = "nosniff"
         response.headers["Referrer-Policy"] = "strict-origin"
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Permissions-Policy"] = "geolocation=(self)"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Cross-Origin-Opener-Policy"] = "same-origin"
+        response.headers["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()"
+        if request.url.scheme == "https":
+            response.headers["Strict-Transport-Security"] = "max-age=31536000; includeSubDomains"
+        # Assets revalidate with ETags (cheap 304s, never stale after a deploy); API data and pages are never stored.
+        response.headers["Cache-Control"] = "no-cache" if request.url.path.startswith("/assets/") else "no-store"
         return response
 
     @app.get("/", include_in_schema=False)

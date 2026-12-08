@@ -1,23 +1,36 @@
-from typing import Any
-from core.models import Warehouse
 import asyncio
 import logging
 from dataclasses import dataclass, field
 from threading import Lock
 from time import monotonic, time
+from typing import Any
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field
-from agents import coordinator, dispatch_agent as dispatch, weather_agent as weather
+
+from agents import coordinator
+from agents import dispatch_agent as dispatch
+from agents import weather_agent as weather
 from agents.adk_runtime import monitor_parallel
-from core.models import AgentReasoning, Approval, Hazard, Model, Order, ReliefRequest, RequestText, Trace
+from agents.explain import agent_reasoning, demand_notes, manifest, note_step, with_event
+from core.models import (
+    AgentReasoning,
+    Approval,
+    Hazard,
+    Model,
+    Order,
+    ReliefRequest,
+    RequestText,
+    Trace,
+    Warehouse,
+)
 from core.region import SERVICE_AREA, in_service_area
 from core.seed import FLOOD, scenario
 from services.providers import Providers
-from agents.explain import agent_reasoning, demand_notes, manifest, note_step, with_event
-from .security import require_key
+
 from .demo import DEMO_ACCOUNTS, DEMO_PASSWORD_HINT
+from .security import require_key
 
 router = APIRouter(prefix="/api")
 log = logging.getLogger("reliefnet")
@@ -26,6 +39,10 @@ log = logging.getLogger("reliefnet")
 class FloodInput(Model):
     mission_id: str | None = Field(default=None, min_length=32, max_length=32)
     zone: Hazard | None = None
+
+
+class AutopilotInput(Model):
+    enabled: bool
 
 
 class TickInput(Model):
@@ -71,7 +88,7 @@ def configuration(request: Request) -> dict[str, Any]:
     demo = [{"email": email, "name": name, "role": role} for email, name, role in DEMO_ACCOUNTS] if settings.mocks else []
     return {"mock": settings.mocks, "public": settings.public, "mapKey": settings.maps_browser_key,
             "mapId": settings.maps_id, "gemini": request.app.state.reasoning.engine,
-            "signIn": request.app.state.require_sign_in,
+            "signIn": request.app.state.require_sign_in, "autopilot": getattr(request.app.state, "autopilot", False),
             "demoAccounts": demo, "demoPassword": DEMO_PASSWORD_HINT if settings.mocks else None}
 
 
@@ -143,6 +160,7 @@ async def create(request: Request, needs: list[ReliefRequest], alerts: list[str]
     } for row in mission.orders]
     try:
         mission.explanation, coordinator_engine = await state.reasoning.explain_traced(facts)
+        coordinator_engine = coordinator_engine.replace("Rule-based parser", "Rule-based summary")
     except Exception:
         mission.explanation, coordinator_engine = f"Prepared {len(mission.orders)} order proposals.", "Rule-based summary"
         log.warning("coordinator_explanation_unavailable")
@@ -150,6 +168,8 @@ async def create(request: Request, needs: list[ReliefRequest], alerts: list[str]
         requests=needs, readings=mission.weather, depots=context.get("depots", []), trucks=context.get("trucks", []),
         orders=mission.orders, unmatched=mission.unmatched, hazards=mission.hazards, notes=notes or {},
         demand_engine=demand_engine, coordinator_engine=coordinator_engine)
+    if getattr(state, "autopilot", False):
+        autopilot(mission)
     key = uuid4().hex
     with state.lock:
         for old in [identifier for identifier, value in state.missions.items() if monotonic() - value.created > 7200]:
@@ -160,6 +180,43 @@ async def create(request: Request, needs: list[ReliefRequest], alerts: list[str]
         state.latest = key
     log.info("mission_created id=%s orders=%s", key, len(mission.orders))
     return mission, key
+
+
+def autopilot(mission: Mission) -> None:
+    """Let the Dispatch agent approve every order that passes the safety checks; anything else waits for a person."""
+    orders, approved = [], 0
+    for order in mission.orders:
+        if order.status == "awaiting_approval":
+            try:
+                committed = dispatch.approve(order, mission.hazards, "autopilot", mission.providers.operations)
+                order = with_event(committed, "Autopilot approved: stock, capacity and hazard checks passed. Reserved "
+                                              f"{manifest(order.assignment.items)} at {order.assignment.warehouse.name}; "
+                                              f"{order.assignment.vehicle.id} dispatched.")
+                approved += 1
+            except ValueError as error:
+                order = with_event(order, f"Autopilot held this order for an operator: {error}")
+            except Exception:
+                log.warning("autopilot_commit_failed")
+                order = with_event(order, "Autopilot could not save the reservation; the order waits for an operator.")
+        orders.append(order)
+    mission.orders = orders
+    if approved:
+        try:
+            mission.providers.events.flush()
+        except Exception:
+            mission.alerts.append("Orders saved. Event publication is pending retry.")
+    mission.reasoning = note_step(mission.reasoning, "Dispatch", f"Autopilot on: approved {approved} of {len(orders)} order(s) "
+                                  "that passed every stock, capacity and hazard check; any others wait for an operator.")
+    mission.activity.append(Trace(agent="Dispatch", detail=f"Autopilot dispatched {approved} order(s) without waiting."))
+
+
+@router.post("/autopilot")
+def set_autopilot(request: Request, data: AutopilotInput) -> dict[str, bool]:
+    """Turn autonomous dispatch on or off for new plans (operator only)."""
+    require_key(request)
+    request.app.state.autopilot = data.enabled
+    log.info("autopilot enabled=%s", data.enabled)
+    return {"autopilot": data.enabled}
 
 
 @router.post("/demo")

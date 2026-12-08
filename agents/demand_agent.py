@@ -1,5 +1,6 @@
-from typing import Any
 import re
+from typing import Any
+
 from core.models import ExtractedDemand, ReliefRequest
 
 PRIORITY_RANK = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}

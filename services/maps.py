@@ -1,10 +1,10 @@
-from core.models import Assignment
 import os
 from threading import Lock
 from time import monotonic
 
 import httpx
-from core.models import Point, Route
+
+from core.models import Assignment, Point, Route
 
 
 class GoogleMaps:

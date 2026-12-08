@@ -1,6 +1,6 @@
 from core.models import Hazard, Order
-from services.store import Store
 from core.safety import check
+from services.store import Store
 
 
 def approve(order: Order, hazards: list[Hazard], actor: str, operations: Store | None = None) -> Order:

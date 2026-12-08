@@ -6,7 +6,7 @@ from core.hazards import intersects, select_route
 from core.matching import match, reserve_stock
 from core.models import Hazard, Order, Point, ReliefRequest, Scenario, Vehicle, Warehouse
 from core.safety import check
-from core.seed import A, B, DEPOT, FLOOD, DemoProviders, scenario
+from core.seed import DEPOT, FLOOD, A, B, DemoProviders, scenario
 
 
 def test_split_and_exact_fit():

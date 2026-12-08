@@ -8,7 +8,7 @@ from services.accounts import AccountStore
 DEMO_ACCOUNTS = (("admin@reliefnet.demo", "Asha Rao (Admin)", "admin"),
                  ("operator@reliefnet.demo", "Ravi Kumar (Operator)", "operator"),
                  ("viewer@reliefnet.demo", "Meera Shah (Viewer)", "viewer"))
-DEFAULT_DEMO_PASSWORD = "ReliefNet-2026"
+DEFAULT_DEMO_PASSWORD = "ReliefNet-2026"  # noqa: S105 - shared demo login, mock mode only
 # Shown on the sign-in page only in mock mode, where every record is simulated.
 DEMO_PASSWORD_HINT = DEFAULT_DEMO_PASSWORD if not os.getenv("DEMO_PASSWORD") else "set by DEMO_PASSWORD"
 

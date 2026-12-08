@@ -1,15 +1,19 @@
-from typing import Any, Callable
-from core.models import Assignment, Hazard, ReliefRequest, Route
-from services.providers import Providers
 from concurrent.futures import ThreadPoolExecutor
 from time import time
+from typing import Any, Callable
 from uuid import uuid4
 
 from core.hazards import intersects
 from core.matching import match
+from core.models import Assignment, Hazard, Order, ReliefRequest, Route, Trace
+from services.providers import Providers
+
+from . import demand_agent as demand
+from . import fleet_agent as fleet
+from . import inventory_agent as inventory
+from . import route_agent as route
+from . import weather_agent as weather
 from .explain import manifest, with_event
-from core.models import Order, Trace
-from . import demand_agent as demand, fleet_agent as fleet, inventory_agent as inventory, route_agent as route, weather_agent as weather
 
 
 def build_agent(model: str) -> Any:

@@ -24,7 +24,7 @@
       </ul>
       <p class="auth-foot">Hyderabad emergency operations</p>
     </section>
-    <main class="auth-panel">
+    <div class="auth-panel" role="main">
       <form id="login-form" class="auth-card" novalidate>
         <div class="logo-row mobile-only" aria-hidden="true"><span class="logo">✚</span><span>ReliefNet</span></div>
         <h1>Sign in</h1>
@@ -40,7 +40,7 @@
           <div id="demo-buttons" class="demo-buttons"></div>
         </div>
       </form>
-    </main>
+    </div>
   </div>
 
   <!-- Application -->
@@ -59,6 +59,7 @@
       <div class="sidebar-foot">
         <p class="small">AI engine</p>
         <p id="engine" class="engine">Checking…</p>
+        <button id="gemini-key" class="btn small gemini-btn" type="button" hidden>Connect Gemini</button>
       </div>
     </aside>
 
@@ -88,6 +89,11 @@
               <div class="hero-meta"><span id="hero-status" class="live-pill">Standing by</span><span id="hero-clock" class="hero-clock"></span></div>
               <h2 id="hero-title">Hyderabad relief operations</h2>
               <p id="explanation" class="hero-lead">Load a mission or plan a request.</p>
+              <label class="autopilot operator-only" for="autopilot">
+                <input type="checkbox" id="autopilot" role="switch" aria-label="Autopilot" aria-describedby="autopilot-help">
+                <span class="track" aria-hidden="true"></span>
+                <span><b>Autopilot</b> <small id="autopilot-help">Dispatch agent sends every order that passes all safety checks, without waiting</small></span>
+              </label>
               <div class="actions operator-only">
                 <a class="btn glass-primary" href="#plan"><span aria-hidden="true">＋</span> New request</a>
                 <button id="return-live" class="btn glass" hidden>Return to live</button>

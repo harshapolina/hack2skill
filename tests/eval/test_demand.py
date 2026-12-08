@@ -1,4 +1,5 @@
 import pytest
+
 from agents.demand_agent import mock_extract
 
 

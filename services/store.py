@@ -1,8 +1,10 @@
 from threading import Lock
 from typing import Protocol
+
 from core.matching import reserve_stock
 from core.models import Order, Vehicle, Warehouse
 from core.seed import DemoProviders
+
 from .cloud import FirestoreOperations
 
 

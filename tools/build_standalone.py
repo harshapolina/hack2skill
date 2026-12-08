@@ -24,9 +24,7 @@ LOCAL_API = """async function api(path, body) {
   }
 }
 """
-GEMINI_BUTTON = '<button id="gemini-key" class="btn small ghost gemini-btn" type="button">Connect Gemini</button>'
-EXTRA_CSS = (".gemini-btn{margin-top:.6rem;color:#fff;border-color:#2c4a66;width:100%}"
-             ".gemini-btn:hover:not(:disabled){background:#173450!important}.standalone-note{margin-top:.8rem}")
+EXTRA_CSS = ""
 
 
 def replace_once(text: str, old: str, new: str) -> str:
@@ -46,18 +44,14 @@ def build() -> str:
     app, count = re.subn(r"async function api\(path, body\) \{.*?\n\}\n", lambda _: LOCAL_API, app, count=1, flags=re.S)
     if count != 1:
         raise SystemExit("Could not find api() in web/app.js")
-    app = replace_once(app, "'Rule-based agents (set GOOGLE_API_KEY for Gemini)'", "'Rule-based agents'")
     local = ("const ReliefLocal = (() => {\n" + planner + "\n" + server
-             + "\nreturn { request, connectGemini, geminiKey };\n})();\n")
-    wiring = ("document.getElementById('gemini-key').addEventListener('click', ReliefLocal.connectGemini);\n"
-              "if (ReliefLocal.geminiKey()) document.getElementById('gemini-key').textContent = 'Disconnect Gemini';\n")
+             + "\nreturn { request, geminiKey };\n})();\n")
+    wiring = ""
 
     html = replace_once(html, '<meta charset="utf-8">',
                         f'<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="{CSP}">')
     html = replace_once(html, '<link rel="stylesheet" href="/assets/styles.css">', "<style>\n" + css + "\n</style>")
     html = replace_once(html, '<script type="module" src="/assets/app.js"></script>\n', "")
-    html = replace_once(html, '<p id="engine" class="engine">Checking…</p>',
-                        '<p id="engine" class="engine">Checking…</p>\n        ' + GEMINI_BUTTON)
     script = local + "\n" + app.replace("</script", "<\\/script") + "\n" + wiring
     return replace_once(html, "</body>", "<script>\n" + script + "</script>\n</body>")
 

@@ -1,6 +1,6 @@
+from core.hazards import select_route
 from core.models import Assignment, Hazard, Route
 from services.providers import Providers
-from core.hazards import select_route
 
 
 def evaluate(provider: Providers, assignment: Assignment, hazards: list[Hazard]) -> Route | None:

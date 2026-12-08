@@ -1,11 +1,11 @@
 """Keyless APIs for small, non-commercial deployments."""
-from typing import Any, Hashable
-from core.models import Assignment
-
 from threading import Lock
 from time import monotonic, sleep
+from typing import Any, Hashable
+
 import httpx
-from core.models import Point, Route
+
+from core.models import Assignment, Point, Route
 
 WEATHER = "https://api.open-meteo.com/v1/forecast"
 GEOCODER = "https://nominatim.openstreetmap.org/search"

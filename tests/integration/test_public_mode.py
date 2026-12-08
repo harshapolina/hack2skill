@@ -2,12 +2,13 @@ from time import time
 
 import httpx
 from fastapi.testclient import TestClient
+
 from api.main import create_app
 from core.config import Settings
 from core.seed import FLOOD
+from services.local_store import LocalStore
 from services.providers import PublicProviders
 from services.public_data import PublicData
-from services.local_store import LocalStore
 
 
 def test_keyless_live_request_to_handoff(tmp_path, monkeypatch):

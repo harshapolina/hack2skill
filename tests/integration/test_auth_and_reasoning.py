@@ -4,9 +4,9 @@ from fastapi.testclient import TestClient
 from api.main import create_app
 from core.config import Settings
 from services.accounts import AccountStore
-from services.reasoning import FallbackReasoning, MockReasoning, RULES_ENGINE
+from services.reasoning import RULES_ENGINE, FallbackReasoning, MockReasoning
 
-PASSWORD = "ReliefNet-2026"
+PASSWORD = "ReliefNet-2026"  # noqa: S105 - demo account
 AGENTS = ["Coordinator", "Demand", "Weather & Hazard", "Inventory", "Fleet", "Route", "Dispatch"]
 
 
@@ -120,3 +120,21 @@ async def test_gemini_failures_fall_back_to_rules():
     assert parsed.people == 20 and engine.startswith(RULES_ENGINE)
     _, engine = await reasoning.explain_traced([])
     assert "Gemini unavailable" in engine
+
+
+def test_admins_can_switch_gemini_on_and_off(monkeypatch):
+    async def accepted(reasoning):
+        return reasoning.key == "A" * 39
+
+    monkeypatch.setattr("api.auth.gemini_accepts", accepted)
+    shared = app()
+    operator = TestClient(shared)
+    login(operator, "operator@reliefnet.demo")
+    assert operator.post("/api/ai/gemini", json={"key": "A" * 39}).status_code == 403
+    admin = TestClient(shared)
+    login(admin, "admin@reliefnet.demo")
+    assert admin.post("/api/ai/gemini", json={"key": "not a key"}).status_code == 422
+    assert admin.post("/api/ai/gemini", json={"key": "B" * 39}).json()["detail"].startswith("Google rejected")
+    assert "Gemini API" in admin.post("/api/ai/gemini", json={"key": "A" * 39}).json()["engine"]
+    assert "Gemini API" in admin.get("/api/config").json()["gemini"]
+    assert admin.post("/api/ai/gemini", json={"key": ""}).json()["engine"] == RULES_ENGINE

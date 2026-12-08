@@ -1,13 +1,12 @@
 """Persistent keyless live records and transactional dispatch."""
-from typing import Iterator
-from core.models import Order, Point
-
-from contextlib import closing, contextmanager
 import sqlite3
+from contextlib import closing, contextmanager
 from time import time
+from typing import Iterator
+
 from core.hazards import distance
 from core.matching import reserve_stock
-from core.models import Hazard, Vehicle, Warehouse
+from core.models import Hazard, Order, Point, Vehicle, Warehouse
 
 
 class LocalStore:

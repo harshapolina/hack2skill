@@ -1,13 +1,14 @@
 from core.models import Assignment, Point, Route, Vehicle, Warehouse
+
 from .demo_live import HyderabadGeocoder, HyderabadRoutes, HyderabadWeather, offline, shared_public_data
 from .events import MockEvents, RealEvents
 from .geocoding import RealGeocoder
+from .local_store import LocalStore
 from .maps import GoogleMaps
+from .public_data import PublicData
 from .routes import RealRoutes
 from .store import MockStore, RealStore
 from .weather import RealWeather
-from .local_store import LocalStore
-from .public_data import PublicData
 
 
 class Providers:

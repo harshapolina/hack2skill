@@ -1,23 +1,29 @@
+from itertools import pairwise
 from math import cos, hypot, radians
 from time import time
+
 from .models import Hazard, Point, Route
 
 
 def distance(a: Point, b: Point) -> float:
+    """Approximate ground distance in metres (equirectangular, accurate at city scale)."""
     delta = (a.lon - b.lon + 180) % 360 - 180
     return hypot(delta * cos(radians((a.lat + b.lat) / 2)), a.lat - b.lat) * 111195
 
 
-def intersects(path: list[Point], hazard: Hazard, destination: Point | None = None) -> bool:
-    if hazard.expires_at is not None and hazard.expires_at <= time():
+def _advisory_at_destination(hazard: Hazard, destination: Point | None) -> bool:
+    """A compact weather advisory around the destination itself is not a confirmed road closure."""
+    if not hazard.weather_advisory or destination is None:
         return False
-    # A compact advisory around the destination is not a confirmed closure.
-    # Other advisory zones and confirmed hazards are still screened normally.
-    if hazard.weather_advisory and destination is not None:
-        if hazard.polygon and all(distance(vertex, destination) <= 200 for vertex in hazard.polygon):
-            return False
-        if hazard.polygon is None and distance(hazard.center, destination) + hazard.radius_m <= 200:
-            return False
+    if hazard.polygon:
+        return all(distance(vertex, destination) <= 200 for vertex in hazard.polygon)
+    return distance(hazard.center, destination) + hazard.radius_m <= 200
+
+
+def intersects(path: list[Point], hazard: Hazard, destination: Point | None = None) -> bool:
+    """Return True when the route enters or crosses an active hazard zone."""
+    if (hazard.expires_at is not None and hazard.expires_at <= time()) or _advisory_at_destination(hazard, destination):
+        return False
     def project(point):
         delta = (point.lon - hazard.center.lon + 180) % 360 - 180
         return delta * 111195 * cos(radians(hazard.center.lat)), (point.lat - hazard.center.lat) * 111195
@@ -25,7 +31,7 @@ def intersects(path: list[Point], hazard: Hazard, destination: Point | None = No
     if hazard.polygon:
         vertices = [project(vertex) for vertex in hazard.polygon]
         route = [project(point) for point in path]
-        edges = list(zip(vertices, vertices[1:] + vertices[:1]))
+        edges = list(zip(vertices, vertices[1:] + vertices[:1], strict=True))
 
         def inside(point):
             x, y = point
@@ -40,9 +46,9 @@ def intersects(path: list[Point], hazard: Hazard, destination: Point | None = No
             return overlap and side(a, b, c) * side(a, b, d) <= 0 and side(c, d, a) * side(c, d, b) <= 0
 
         return any(inside(point) for point in route) or any(crosses(a, b, c, d)
-            for a, b in zip(route, route[1:]) for c, d in edges)
+            for a, b in pairwise(route) for c, d in edges)
 
-    for start, end in zip(path, path[1:] or path):
+    for start, end in list(pairwise(path)) or [(point, point) for point in path[:1]]:
         x, y = project(start)
         end_x, end_y = project(end)
         dx, dy = end_x - x, end_y - y

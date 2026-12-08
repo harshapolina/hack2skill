@@ -3,8 +3,16 @@
 import re
 from time import time
 
-from core.models import (AgentReasoning, ExtractedDemand, Hazard, Order, ReliefRequest, TimelineEntry, Vehicle,
-                         Warehouse)
+from core.models import (
+    AgentReasoning,
+    ExtractedDemand,
+    Hazard,
+    Order,
+    ReliefRequest,
+    TimelineEntry,
+    Vehicle,
+    Warehouse,
+)
 from core.quantities import PEOPLE_PER_FAMILY, PEOPLE_PER_MEDICINE_KIT, PER_PERSON, supply_quantities
 from core.region import NEARBY_DEPOT_RADIUS_M, nearby_depots
 

@@ -1,16 +1,15 @@
 """Authenticated field records, live weather and scoped driver GPS updates."""
-from typing import Any
-from services.providers import Providers
-
+import re
 from hmac import compare_digest, digest
 from time import time
-from typing import Annotated
-import re
+from typing import Annotated, Any
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import Field, StringConstraints
 
 from core.models import Count, Model, Name, Point, Warehouse
+from services.providers import Providers
+
 from .security import require_key
 
 router = APIRouter(prefix="/api/live")

@@ -1,9 +1,9 @@
-from typing import Any
-from core.models import Order
 from time import time
+from typing import Any
+
 from core.hazards import distance
 from core.matching import reserve_stock
-from core.models import Hazard, Point, Vehicle, Warehouse
+from core.models import Hazard, Order, Point, Vehicle, Warehouse
 
 
 class FirestoreOperations:

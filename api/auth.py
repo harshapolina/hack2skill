@@ -1,11 +1,16 @@
 """Sign-in, sign-out and admin account management."""
 
 import logging
+import re
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request, Response
+from pydantic import Field
 
-from core.models import LoginInput, NewUser, RoleChange, UserView
+from core.models import LoginInput, Model, NewUser, RoleChange, UserView
+from services.reasoning import GEMINI_REST, FallbackReasoning, GeminiRestReasoning, MockReasoning
+
 from .security import SESSION_COOKIE, current_user, require_user, set_session_cookie
 
 router = APIRouter(prefix="/api")
@@ -81,3 +86,41 @@ def delete_user(request: Request, email: str) -> dict[str, bool]:
     except KeyError:
         raise HTTPException(404, "Account not found.") from None
     return {"deleted": True}
+
+
+class GeminiKey(Model):
+    key: str = Field(default="", max_length=200)
+
+
+async def gemini_accepts(reasoning: GeminiRestReasoning) -> bool:
+    """Ask Google whether the key can read the model, without spending a generation."""
+    url = GEMINI_REST.format(model=reasoning.model).removesuffix(":generateContent")
+    async with httpx.AsyncClient(timeout=10) as client:
+        response = await client.get(url, headers={"x-goog-api-key": reasoning.key})
+    return response.status_code == 200
+
+
+@router.post("/ai/gemini")
+async def connect_gemini(request: Request, data: GeminiKey) -> dict[str, str]:
+    """Switch the Demand and Coordinator agents to Gemini at runtime (admin only), or back to rules with an empty key.
+
+    The key stays in server memory for this process. It is never stored, logged or returned.
+    """
+    require_user(request, "admin")
+    key = data.key.strip()
+    if not key:
+        request.app.state.reasoning = MockReasoning()
+        log.info("gemini_disconnected")
+        return {"engine": request.app.state.reasoning.engine}
+    if not re.fullmatch(r"[A-Za-z0-9_\-]{20,200}", key):
+        raise HTTPException(422, "That does not look like a Gemini API key.")
+    primary = GeminiRestReasoning(key)
+    try:
+        accepted = await gemini_accepts(primary)
+    except httpx.HTTPError:
+        raise HTTPException(502, "Could not reach Google to check the key. Try again.") from None
+    if not accepted:
+        raise HTTPException(422, "Google rejected this key. Check it in Google AI Studio.")
+    request.app.state.reasoning = FallbackReasoning(primary, MockReasoning())
+    log.info("gemini_connected")
+    return {"engine": primary.engine}

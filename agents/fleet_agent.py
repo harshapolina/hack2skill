@@ -1,6 +1,7 @@
+from time import time
+
 from core.models import Vehicle
 from services.providers import Providers
-from time import time
 
 
 def available_vehicles(provider: Providers, live: bool) -> list[Vehicle]:

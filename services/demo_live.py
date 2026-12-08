@@ -1,12 +1,16 @@
+
 """Real Hyderabad weather, roads and addresses for the seeded demo, with offline fallbacks."""
 
+import logging
 import os
+from itertools import pairwise
 from threading import Lock
 
 from core.hazards import distance
 from core.models import Assignment, Point, Route
 from core.region import SERVICE_AREA, in_service_area
 from core.seed import A, B, DemoProviders
+
 from .public_data import PublicData
 
 FALLBACK_SPEED_M_PER_S = 25000 / 3600  # 25 km/h average city speed in a disaster
@@ -14,6 +18,8 @@ ROAD_DETOUR_FACTOR = 1.3
 
 _shared: PublicData | None = None
 _shared_lock = Lock()
+
+log = logging.getLogger("reliefnet")
 
 
 def offline() -> bool:
@@ -65,7 +71,7 @@ class HyderabadRoutes:
                 if found:
                     return found
             except Exception:
-                pass
+                log.warning("osrm_unavailable_using_straight_line")
         return [straight_line(assignment)]
 
 
@@ -75,7 +81,7 @@ def straight_line(assignment: Assignment) -> Route:
     path = [point for index, point in enumerate(stops) if index == 0 or point != stops[index - 1]]
     if len(path) < 2:
         path = [path[0], path[0]]
-    meters = round(sum(distance(a, b) for a, b in zip(path, path[1:])) * ROAD_DETOUR_FACTOR)
+    meters = round(sum(distance(a, b) for a, b in pairwise(path)) * ROAD_DETOUR_FACTOR)
     return Route(path=path, meters=meters, seconds=round(meters / FALLBACK_SPEED_M_PER_S),
                  source="Straight-line estimate")
 

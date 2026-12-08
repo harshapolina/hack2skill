@@ -160,7 +160,8 @@ function weatherIcon(condition = '') {
 
 function renderHero(orders, pending, moving) {
   const cards = Object.fromEntries((mission?.reasoning ?? []).map(card => [card.agent, card]));
-  const status = !mission ? ['Standing by', ''] : pending.length ? [pending.length + ' awaiting approval', 'alert']
+  const status = config.autopilot && mission && !pending.length ? ['Autopilot · ' + moving.length + ' on the road', 'on']
+    : !mission ? ['Standing by', ''] : pending.length ? [pending.length + ' awaiting approval', 'alert']
     : moving.length ? [moving.length + ' truck' + (moving.length === 1 ? '' : 's') + ' on the road', 'on'] : ['Mission active', 'on'];
   write('hero-status', status[0]);
   $('hero-status').className = 'live-pill ' + status[1];
@@ -170,7 +171,7 @@ function renderHero(orders, pending, moving) {
     let note = card ? (card.engine.length > 26 ? card.engine.slice(0, 25) + '…' : card.engine) : 'Idle';
     if (name === 'Dispatch' && card) {
       state = pending.length ? 'wait' : 'done';
-      note = pending.length ? 'Waiting for approval' : moving.length ? 'Tracking ' + moving.length + ' delivery' : 'Queue clear';
+      note = pending.length ? 'Waiting for approval' : moving.length ? 'Tracking ' + moving.length + ' deliver' + (moving.length === 1 ? 'y' : 'ies') : 'Queue clear';
     }
     return { name, state, note };
   });
@@ -580,6 +581,29 @@ async function loadUsers() {
 
 // ---------- Navigation and session ----------
 
+function showEngine(engine) {
+  const ai = isAi(engine);
+  write('engine', ai ? engine : 'Rule-based agents');
+  $('engine').className = 'engine ' + (ai ? 'ai' : 'rules');
+  write('gemini-key', ai ? 'Disconnect Gemini' : 'Connect Gemini');
+  $('gemini-key').classList.toggle('connected', ai);
+}
+
+async function connectGemini() {
+  const connected = isAi($('engine').textContent);
+  const key = connected ? '' : window.prompt('Paste a Gemini API key (from Google AI Studio). The Demand and Coordinator '
+    + 'agents will use Gemini, falling back to rules if it fails. The key is kept in memory only and never shown again.');
+  if (key === null || (!connected && !key.trim())) return;
+  const button = $('gemini-key');
+  button.classList.add('busy'); button.disabled = true;
+  try {
+    const { engine } = await api('/api/ai/gemini', { key: key.trim() });
+    showEngine(engine);
+    notify(isAi(engine) ? 'Gemini connected. New requests are read by ' + engine + '.' : 'Switched to the rule-based agents.');
+  } catch (error) { notify(error.message, true); }
+  finally { button.classList.remove('busy'); button.disabled = false; }
+}
+
 function showView(name, focus = true) {
   if (!VIEWS[name] || (VIEW_ROLE[name] && !can(VIEW_ROLE[name])) || (name === 'field' && config.mock)
     || (name === 'users' && config.signIn === false)) name = 'overview';
@@ -605,6 +629,7 @@ function applyRole() {
   $('logout').hidden = open;
   document.querySelector('#nav a[data-view="users"]').hidden ||= open;
   $('demo').hidden = !config.mock;
+  $('gemini-key').hidden = !can('admin');
   write('user-name', user.name.replace(/\s*\(.*\)$/, ''));
   write('user-role', user.role);
   write('user-avatar', user.name.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase());
@@ -699,6 +724,20 @@ function wire() {
   $('build-urgency').addEventListener('change', fromBuilder);
   for (const box of document.querySelectorAll('input[name="supply"]')) box.addEventListener('change', fromBuilder);
   $('use-location').addEventListener('click', locate);
+  $('gemini-key').addEventListener('click', connectGemini);
+  $('autopilot').addEventListener('change', async event => {
+    const enabled = event.currentTarget.checked;
+    try {
+      await api('/api/autopilot', { enabled });
+      config.autopilot = enabled;
+      notify(enabled ? 'Autopilot on: new plans that pass every safety check are dispatched automatically.'
+        : 'Autopilot off: every order waits for your approval.');
+      render();
+    } catch (error) {
+      $('autopilot').checked = !enabled;
+      notify(error.message, true);
+    }
+  });
   $('request-address').addEventListener('input', () => {
     if (!deviceLocation) return;
     deviceLocation = null; deviceLabel = null;
@@ -804,9 +843,8 @@ async function initialize() {
     return;
   }
   write('mode', config.mock ? 'Demo · live weather' : config.public ? 'Live · keyless' : 'Live · Google Cloud');
-  const ai = isAi(config.gemini);
-  write('engine', ai ? config.gemini : 'Rule-based agents (set GOOGLE_API_KEY for Gemini)');
-  $('engine').className = 'engine ' + (ai ? 'ai' : 'rules');
+  showEngine(config.gemini);
+  $('autopilot').checked = Boolean(config.autopilot);
   if (config.demoAccounts?.length) {
     $('demo-accounts').hidden = false;
     write('demo-password', config.demoPassword);

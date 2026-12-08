@@ -1,6 +1,7 @@
-from .maps import GoogleMaps
 from functools import lru_cache
 from typing import Protocol
+
+from .maps import GoogleMaps
 
 
 @lru_cache(maxsize=128)

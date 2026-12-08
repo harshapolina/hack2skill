@@ -9,7 +9,8 @@ from typing import Protocol
 
 import httpx
 
-from agents import coordinator, demand_agent as demand
+from agents import coordinator
+from agents import demand_agent as demand
 from agents.adk_runtime import run_reasoning
 from core.models import ExtractedDemand
 

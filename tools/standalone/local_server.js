@@ -19,6 +19,28 @@ const MAX_FAILURES = 5;
 const LOCK_SECONDS = 300;
 
 let geminiError = null;
+let autopilotOn = false;
+
+/** Dispatch agent approves every order that passes the stock, capacity and vehicle checks. */
+async function autopilotDispatch(planned) {
+  const person = session;
+  session = { email: 'Dispatch autopilot' };
+  let approved = 0;
+  try {
+    for (const order of planned.orders.filter(row => row.status === 'awaiting_approval')) {
+      try {
+        await api('/api/missions/standalone/orders/' + order.id + '/approve', { revision: localMission.revision });
+        approved++;
+      } catch (error) {
+        localMission.orders.find(row => row.id === order.id)?.timeline.push({ at: now(), event: 'Autopilot held this order for an operator: ' + error.message });
+      }
+    }
+  } finally { session = person; }
+  localMission.reasoning.find(card => card.agent === 'Dispatch').steps.push('Autopilot on: approved ' + approved + ' of '
+    + planned.orders.length + ' order(s) that passed every check; any others wait for an operator.');
+  localMission.activity.push({ agent: 'Dispatch', detail: 'Autopilot dispatched ' + approved + ' order(s) without waiting.' });
+  return structuredClone(localMission);
+}
 const geminiKey = () => sessionStorage.getItem('reliefnet.gemini') || '';
 
 async function gemini(prompt, schema) {
@@ -159,7 +181,7 @@ async function request(path, body) {
   await accountsReady;
   if (path === '/api/config') {
     return { mock: true, public: false, standalone: true, mapKey: '', demoAccounts: DEMO_ACCOUNTS, demoPassword: DEMO_PASSWORD,
-      gemini: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser', signIn: SIGN_IN };
+      gemini: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser', signIn: SIGN_IN, autopilot: autopilotOn };
   }
   if (path === '/api/auth/login') return login(body);
   if (path === '/api/auth/logout') {
@@ -170,6 +192,21 @@ async function request(path, body) {
   if (path === '/api/auth/me' && !SIGN_IN) return { user: OPEN_ACCESS_USER };
   if (path === '/api/auth/me') return { user: session && accounts.has(session.email) ? view(accounts.get(session.email)) : null };
   if (path.startsWith('/api/users')) return users(path, body);
+  if (path === '/api/autopilot') {
+    requireRole('operator');
+    autopilotOn = Boolean(body.enabled);
+    return { autopilot: autopilotOn };
+  }
+  if (path === '/api/demo' || path === '/api/requests') {
+    requireRole('operator');
+    const planned = await api(path, body);
+    return autopilotOn ? autopilotDispatch(planned) : planned;
+  }
+  if (path === '/api/ai/gemini') {
+    requireRole('admin');
+    if (body.key) sessionStorage.setItem('reliefnet.gemini', body.key); else sessionStorage.removeItem('reliefnet.gemini');
+    return { engine: geminiKey() ? GEMINI_ENGINE : 'Rule-based parser' };
+  }
   if (path === '/api/missions/current') {
     requireRole('viewer');
     return { mission: localMission ? structuredClone(localMission) : null };
@@ -180,18 +217,4 @@ async function request(path, body) {
   }
   requireRole('operator');
   return api(path, body);
-}
-
-function connectGemini() {
-  const current = geminiKey();
-  const value = window.prompt(current ? 'Gemini is connected for this tab. Leave empty and press OK to disconnect.'
-    : 'Paste a Gemini API key to let the Demand and Coordinator agents use ' + GEMINI_MODEL
-    + '. The key stays in this browser tab only (sessionStorage) and is sent only to Google.', '');
-  if (value === null) return;
-  if (value.trim()) sessionStorage.setItem('reliefnet.gemini', value.trim());
-  else sessionStorage.removeItem('reliefnet.gemini');
-  const engine = document.getElementById('engine');
-  engine.textContent = geminiKey() ? GEMINI_ENGINE : 'Rule-based agents';
-  engine.className = 'engine ' + (geminiKey() ? 'ai' : 'rules');
-  document.getElementById('gemini-key').textContent = geminiKey() ? 'Disconnect Gemini' : 'Connect Gemini';
 }
