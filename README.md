@@ -1,6 +1,32 @@
 # ReliefNet
 
-ReliefNet turns a disaster relief report into auditable delivery proposals. Seven specialised agents monitor conditions, locate stock and vehicles, assemble hazard-aware routes, and coordinate approved orders. Offline mode runs a deterministic Hyderabad scenario. Live mode connects to Google services and labels the actual upstream sources.
+## The problem
+
+After a flood or other disaster, relief teams have to decide fast: **which shelter needs what, which depot has it, which vehicle is free, and which road is still safe**. The information is scattered (field reports in free text, changing weather, stock sheets, vehicle positions), and a wrong dispatch wastes scarce supplies or sends a truck into a flooded road. The challenge is an AI multi-agent system that **monitors conditions, checks supplies and vehicles, plans safe routes, and coordinates deliveries**, without taking control away from the people accountable for it.
+
+## The solution in three sentences
+
+ReliefNet runs seven agents: Demand reads the field report (Gemini, or a rule-based parser as fallback), while Weather & Hazard, Inventory and Fleet observe in parallel. Deterministic matching and the Route agent then turn those facts into hazard-checked delivery proposals. An operator approves each order, or Autopilot approves only orders that pass every safety check; the Dispatch agent then reserves stock and the vehicle in one transaction, and a new hazard re-routes only the orders it touches.
+
+## How each part of the challenge is met
+
+| Challenge clause | How ReliefNet does it | Code | Test that proves it |
+|---|---|---|---|
+| Understand unstructured field reports | Demand agent extracts headcount, items and priority; Gemini answers are validated against the same schema as the rule parser | `agents/demand_agent.py`, `services/reasoning.py`, `core/quantities.py` | `tests/unit/test_google_agents.py::test_gemini_rest_extracts_validated_demand_in_json_mode`, `tests/eval/test_demand.py::test_offline_eval_cases` |
+| Monitor conditions | Weather & Hazard agent reads live weather per shelter and turns severe weather into advisory zones | `agents/weather_agent.py`, `services/maps.py`, `services/demo_live.py` | `tests/unit/test_planning_updates.py::test_advisory_does_not_block_handoff_but_still_screens_through_routes` |
+| Check available supplies | Inventory agent lists stocked depots nearest the shelter (20 km first) | `agents/inventory_agent.py` | `tests/integration/test_device_location.py::test_service_area_and_nearest_depots` |
+| Check available vehicles | Fleet agent keeps only free vehicles with a fresh GPS position | `agents/fleet_agent.py`, `core/limits.py` | `tests/contract/test_stores.py::test_vehicles_join_the_fleet_only_after_their_first_gps_fix` |
+| Match supply to demand | Nearest vehicle and depot that carry the whole load; otherwise largest load first and split, rolled back if the request cannot be covered | `core/matching.py` | `tests/unit/test_core.py::test_split_and_exact_fit`, `tests/unit/test_core.py::test_failed_matching_leaves_stock_for_other_requests` |
+| Plan safe routes | Route agent asks for road alternatives and rejects any that cross a hazard polygon | `agents/route_agent.py`, `core/hazards.py` | `tests/unit/test_core.py::test_polygon_circle_and_route_preference` |
+| React to changing hazards | A new hazard re-routes only active orders whose route crosses it | `agents/coordinator.py` (`replan`), `api/missions.py` | `tests/integration/test_pipeline.py::test_flood_replans_only_active_intersection` |
+| Coordinate deliveries with humans in control | Orders wait for approval; approval re-checks the revision, stock and capacity | `agents/dispatch_agent.py`, `core/safety.py`, `api/routes.py` | `tests/integration/test_pipeline.py::test_manual_request_approval_stock_and_delivery` |
+| Autonomous coordination | Autopilot dispatches only orders that pass every safety check and holds the rest | `api/missions.py` (`autopilot`) | `tests/integration/test_open_access.py::test_autopilot_dispatches_safe_orders_without_waiting` |
+| Track delivery to handoff | Live GPS from a signed driver link, then an operator-confirmed handoff that frees the vehicle once | `api/field.py`, `services/local_store.py`, `services/cloud.py` | `tests/integration/test_live_field.py::test_operator_handoff_records_delivery_once`, `tests/contract/test_stores.py::test_handoff_releases_the_vehicle_and_is_idempotent` |
+| Multi-agent workflow, explained | Every plan carries one reasoning card per agent (inputs, steps, output, engine) and a delivery log per order | `agents/explain.py`, `agents/adk_runtime.py` | `tests/integration/test_auth_and_reasoning.py::test_every_agent_explains_its_work_and_orders_keep_a_delivery_log`, `tests/unit/test_google_agents.py::test_adk_parallel_agent_runs_monitoring_tools_concurrently` |
+
+The full mapping, with the API endpoints and the dashboard page for each clause, is in [docs/PROBLEM_ALIGNMENT.md](docs/PROBLEM_ALIGNMENT.md). Sequence diagrams for each workflow are in [docs/workflows/](docs/workflows/), and every agent's inputs, outputs, model and tests are in [AGENTS.md](AGENTS.md).
+
+## Agent pipeline
 
 ```mermaid
 flowchart TD
@@ -93,7 +119,7 @@ Demand and Coordinator use LLMs to interpret unstructured reports and explain ty
 
 ### Code Quality
 
-`core/models.py` defines Pydantic inputs and validated domain data. `core/matching.py`, `core/hazards.py`, and `core/safety.py` hold pure calculations. `AGENTS.md` maps the seven named roles to their source. The Google adapters use bounded timeouts and return typed objects.
+`core/models.py` defines Pydantic inputs (`extra="forbid"`) and validated domain data. `core/matching.py`, `core/hazards.py`, `core/safety.py` and `core/limits.py` hold pure calculations and named constants. HTTP handlers (`api/routes.py`) are separate from mission state (`api/missions.py`). The dashboard is split by concern into `web/js/` (core, render, map, actions, session, wire, main). `ruff` runs a strict rule set (docstrings, annotations, complexity ≤ 10, ≤ 6 arguments), `mypy` checks every module, and ESLint enforces complexity, depth and function-size limits on the browser code. `AGENTS.md` maps the seven named roles to their source.
 
 ### Security
 
@@ -105,12 +131,21 @@ Every API call except sign-in needs a signed-in account with the right role (see
 
 ### Testing
 
-`tests/unit/` checks split allocations, capacity, insufficient stock, polygon intersection, and safety checks. `tests/integration/` checks the API from manual request to stock decrement, ordered approval, simulated delivery, and active rerouting. `tests/integration/test_auth_and_reasoning.py` covers sign-in, cookie flags, sign-out revocation, lockout, role limits, admin user management, password hashing, the seven agent reasoning cards, the delivery log and the Gemini fallback. `tests/frontend/dashboard.test.mjs` checks that the dashboard sends the session cookie and never a stored key, pauses polling in hidden or signed-out tabs, and gates features by role. `tests/unit/test_google_agents.py` runs the ADK ParallelAgent monitor (proving the four checks run concurrently), the ADK reasoning runner, and Gemini REST JSON mode (key in the `x-goog-api-key` header, schema validation, bounded summaries) against offline fakes. `tests/integration/test_open_access.py` covers open access and autopilot dispatch. `tests/eval/` contains deterministic demand evaluations. `pyproject.toml` sets an 80% core coverage threshold when running coverage.
+- `tests/unit/`: split allocations, capacity, insufficient stock, polygon intersection, safety checks, quantities, Gemini REST and ADK runners against offline fakes.
+- `tests/api/test_every_route.py`: every endpoint for anonymous 401, lower-role 403, unknown fields 422, out-of-range 422, missing records 404, 415, 413, rate limiting, and no leaked secrets or stack traces.
+- `tests/contract/test_stores.py`: the same behaviour contract run against SQLite and an in-memory Firestore (stock reserved once, stale GPS ignored, idempotent handoff, outbox published once).
+- `tests/integration/`: the full request → approval → delivery pipeline, flood re-routing, sign-in, roles, autopilot, keyless live mode and driver GPS.
+- `tests/frontend/dashboard.test.mjs`: the dashboard sends the session cookie and never a stored key, pauses polling in hidden or signed-out tabs, and gates features by role.
+- `tests/eval/`: deterministic demand evaluations.
 
 ```powershell
 python -m pip install -r requirements-offline.txt -r requirements-dev.txt
 python -m pytest --cov=core --cov-report=term-missing
-node --test tests/frontend/dashboard.test.mjs
+python -m ruff check .
+python -m mypy
+npm install
+npm run lint
+npm test
 ```
 
 The optional credentialed ADK evaluation uses `adk eval tests/eval/demand_eval tests/eval/demand.evalset.json` after installing the Google requirements and configuring Gemini. The pytest demand cases run offline.
@@ -121,7 +156,7 @@ The optional credentialed ADK evaluation uses `adk eval tests/eval/demand_eval t
 
 ### Alignment
 
-The request, hazard and tick endpoints in `api/routes.py` show all five verbs. Weather is observed, fresh vehicles and available supplies are checked, route alternatives are filtered by polygons, and delivery orders wait for human authorization before dispatch, or, with **Autopilot** on, the Dispatch agent coordinates them autonomously once every safety check passes. The mock dashboard advances vehicles and confirms handoffs without network access. Live delivery updates depend on operator and GPS integrations.
+See **How each part of the challenge is met** at the top and [docs/PROBLEM_ALIGNMENT.md](docs/PROBLEM_ALIGNMENT.md). The request, hazard and tick endpoints in `api/routes.py` show the whole loop. Weather is observed, fresh vehicles and available supplies are checked, route alternatives are filtered by polygons, and delivery orders wait for human authorization before dispatch, or, with **Autopilot** on, the Dispatch agent coordinates them autonomously once every safety check passes. The mock dashboard advances vehicles and confirms handoffs without network access. Live delivery updates depend on operator and GPS integrations.
 
 ### Effective use of Google Services
 
