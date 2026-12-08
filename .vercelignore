@@ -1,0 +1,5 @@
+# Vercel serves only the single-file dashboard in dist/.
+# Everything else (the Python server, tests, secrets) is never uploaded, so Vercel does not try to run FastAPI.
+/*
+!dist
+!vercel.json
