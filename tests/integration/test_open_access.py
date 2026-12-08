@@ -12,8 +12,10 @@ def test_dashboard_opens_without_sign_in_by_default(monkeypatch):
     mission = test.post("/api/demo", json={})
     assert mission.status_code == 200
     order = mission.json()["orders"][0]
-    approved = test.post(f"/api/missions/{mission.json()['id']}/orders/{order['id']}/approve",
-                         json={"revision": mission.json()["revision"], "confirmed": True})
+    approved = test.post(
+        f"/api/missions/{mission.json()['id']}/orders/{order['id']}/approve",
+        json={"revision": mission.json()["revision"], "confirmed": True},
+    )
     assert approved.status_code == 200
 
 
@@ -22,8 +24,9 @@ def test_autopilot_dispatches_safe_orders_without_waiting(monkeypatch):
     test = TestClient(create_app(Settings(True, "reliefnet-demo", "scheduler", "", "")))
     assert test.post("/api/autopilot", json={"enabled": True}).json() == {"autopilot": True}
     assert test.get("/api/config").json()["autopilot"] is True
-    mission = test.post("/api/requests", json={"text": "25 people need medicine and food.",
-                                               "location": {"lat": 17.401, "lon": 78.556}}).json()
+    mission = test.post(
+        "/api/requests", json={"text": "25 people need medicine and food.", "location": {"lat": 17.401, "lon": 78.556}}
+    ).json()
     assert mission["orders"] and all(order["status"] == "dispatched" for order in mission["orders"])
     assert mission["orders"][0]["timeline"][-1]["event"].startswith("Autopilot approved")
     assert any("Autopilot on" in step for step in mission["reasoning"][-1]["steps"])

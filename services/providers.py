@@ -2,7 +2,7 @@
 
 from pathlib import Path
 
-from core.models import Assignment, Point, Route, Vehicle, Warehouse
+from core.models import Assignment, Point, Route, Vehicle, Warehouse, WeatherReading
 
 from .demo_live import HyderabadGeocoder, HyderabadRoutes, HyderabadWeather, offline, shared_public_data
 from .events import Events, MockEvents, RealEvents
@@ -26,7 +26,10 @@ class Providers:
 
     def __init__(self, mock: bool, project: str = "", maps_key: str | None = None) -> None:
         self.operations = MockStore() if mock else RealStore(project)
-        self.events = MockEvents(self.operations) if mock else RealEvents(self.operations)
+        if isinstance(self.operations, MockStore):
+            self.events = MockEvents(self.operations)
+        else:
+            self.events = RealEvents(self.operations)
         if mock:
             # Seeded Hyderabad stock and fleet, but real weather, roads and addresses when online.
             public = None if offline() else shared_public_data()
@@ -39,7 +42,7 @@ class Providers:
         self.route_client = RealRoutes(maps)
         self.geocoder = RealGeocoder(maps)
 
-    def weather(self, points: list[Point]) -> list[dict]:
+    def weather(self, points: list[Point]) -> list[WeatherReading]:
         """Read the selected provider's weather observations."""
         return self.weather_client.weather(points)
 

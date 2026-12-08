@@ -1,6 +1,6 @@
 """Typed domain and API models. Every input is validated here before any agent or store sees it."""
 
-from typing import Annotated, Literal
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
@@ -10,8 +10,12 @@ Items = dict[Name, Count]
 Priority = Literal["CRITICAL", "HIGH", "MEDIUM", "LOW"]
 Role = Literal["admin", "operator", "driver", "viewer"]
 ROLES: dict[str, int] = {"viewer": 0, "driver": 0, "operator": 1, "admin": 2}
-Email = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, min_length=5, max_length=120,
-                                         pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$")]
+Email = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True, to_lower=True, min_length=5, max_length=120, pattern=r"^[^@\s]+@[^@\s]+\.[^@\s]+$"
+    ),
+]
 
 
 class Model(BaseModel):
@@ -25,6 +29,31 @@ class Point(Model):
 
     lat: float = Field(ge=-90, le=90)
     lon: float = Field(ge=-180, le=180)
+
+
+def without_repeats(points: list[Point]) -> list[Point]:
+    """Drop consecutive duplicate points, so a path never contains a zero-length leg."""
+    return [point for index, point in enumerate(points) if index == 0 or point != points[index - 1]]
+
+
+class WeatherReading(TypedDict, total=False):
+    """Current conditions at one site, as every weather provider reports them."""
+
+    temperature: float | None
+    condition: str
+    type: str | None
+    """Provider condition code (for example ``HEAVY_RAIN``); severe codes create advisory zones."""
+    source: str
+    precipitation: float
+    time: str
+
+
+class Place(TypedDict):
+    """A resolved address: the point to deliver to and the label people read."""
+
+    point: Point
+    address: str
+    source: NotRequired[str]
 
 
 class Warehouse(Model):
@@ -62,7 +91,9 @@ class ReliefRequest(Model):
         """Require people, unique items and quantities that match the items."""
         if not self.people or len(set(self.items)) != len(self.items):
             raise ValueError("Requests need people and unique item names.")
-        if self.quantities is not None and (set(self.quantities) != set(self.items) or not all(self.quantities.values())):
+        if self.quantities is not None and (
+            set(self.quantities) != set(self.items) or not all(self.quantities.values())
+        ):
             raise ValueError("Quantities must be positive and match the requested items.")
         return self
 
@@ -103,7 +134,7 @@ class Route(Model):
     @model_validator(mode="after")
     def normalize_geometry(self) -> "Route":
         """Drop repeated points and require movement for a non-zero route."""
-        self.path = [point for index, point in enumerate(self.path) if index == 0 or point != self.path[index - 1]]
+        self.path = without_repeats(self.path)
         if len(self.path) == 1 and (self.meters or self.seconds):
             raise ValueError("A moving route needs two distinct consecutive positions.")
         return self

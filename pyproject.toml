@@ -1,3 +1,10 @@
+[project]
+name = "reliefnet"
+version = "1.0.0"
+description = "AI multi-agent disaster-relief logistics: monitor conditions, check supplies and vehicles, plan safe routes and coordinate deliveries with people in control."
+readme = "README.md"
+requires-python = ">=3.11"
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
@@ -5,13 +12,14 @@ asyncio_mode = "auto"
 addopts = "--strict-markers"
 
 [tool.coverage.run]
-source = ["core"]
-omit = []
+source = ["core", "agents", "services", "api"]
+branch = true
 
 [tool.coverage.report]
 fail_under = 80
 show_missing = true
-exclude_also = ['@abstractmethod', 'if TYPE_CHECKING:', '\.\.\.$']
+skip_covered = true
+exclude_also = ['@abstractmethod', 'if TYPE_CHECKING:', '\.\.\.$', 'if __name__ == .__main__.:']
 
 [tool.mypy]
 python_version = "3.11"
@@ -32,7 +40,7 @@ extend-exclude = ["dist"]
 [tool.ruff.lint]
 # Strict set: docstrings, type annotations, named constants, complexity and bug-prone patterns.
 select = ["E", "F", "W", "B", "UP", "SIM", "S", "C90", "I", "D", "ANN", "PL", "RET", "PTH", "N", "PIE", "RUF", "ERA",
-          "T20", "C4"]
+          "T20", "C4", "PERF", "FURB", "PT", "TID", "ARG", "FLY", "ISC", "Q", "TC", "A", "DTZ", "G", "LOG", "SLF", "PYI"]
 ignore = [
     "E501",     # line length is checked by the formatter at 120
     "S101",     # assert is how pytest checks
@@ -56,6 +64,6 @@ max-statements = 50
 "tools/**" = ["T201"]
 "run_public.py" = ["T201"]
 
-[tool.black]
-target-version = ["py311"]
-line-length = 110
+[tool.ruff.format]
+# One formatter for the whole repository (CI runs `ruff format --check`).
+docstring-code-format = true

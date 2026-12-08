@@ -16,9 +16,11 @@ class Store(Protocol):
     def fleet(self) -> list[Vehicle]:
         """Read all fleet records."""
         ...
+
     def inventory(self) -> list[Warehouse]:
         """Read warehouse stock records."""
         ...
+
     def commit_order(self, order: Order, actor: str) -> None:
         """Reserve stock and vehicle capacity for an approved order."""
         ...
@@ -80,7 +82,7 @@ class MockStore:
         with self.lock:
             return list(self.depots.values())
 
-    def commit_order(self, order: Order, actor: str) -> None:
+    def commit_order(self, order: Order, actor: str) -> None:  # noqa: ARG002 - demo orders need no approver record
         """Reserve stock and vehicle capacity for an approved order."""
         with self.lock:
             if order.id in self.orders:
@@ -99,8 +101,9 @@ class MockStore:
         """Return a simulated vehicle to service at the destination."""
         with self.lock:
             vehicle = self.trucks[order.assignment.vehicle.id]
-            self.trucks[vehicle.id] = vehicle.model_copy(update={"available": True, "location": order.assignment.request.location})
+            arrived = {"available": True, "location": order.assignment.request.location}
+            self.trucks[vehicle.id] = vehicle.model_copy(update=arrived)
 
 
 class RealStore(FirestoreOperations):
-    """Use transactional Firestore stock and order records."""
+    """Google live mode store: transactional Firestore stock and order records (see ``services/cloud.py``)."""

@@ -34,8 +34,7 @@ def _project(point: Point, origin: Point) -> XY:
 def _inside(point: XY, edges: list[tuple[XY, XY]]) -> bool:
     """Ray-casting point-in-polygon test."""
     x, y = point
-    crossings = sum((y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1
-                    for (x1, y1), (x2, y2) in edges)
+    crossings = sum((y1 > y) != (y2 > y) and x < (x2 - x1) * (y - y1) / (y2 - y1) + x1 for (x1, y1), (x2, y2) in edges)
     return crossings % 2 == 1
 
 
@@ -53,8 +52,9 @@ def _crosses(a: XY, b: XY, c: XY, d: XY) -> bool:
 def _enters_polygon(route: list[XY], vertices: list[XY]) -> bool:
     """Check whether a projected route has a point inside, or a leg crossing, the polygon."""
     edges = list(zip(vertices, vertices[1:] + vertices[:1], strict=True))
-    return (any(_inside(point, edges) for point in route)
-            or any(_crosses(a, b, c, d) for a, b in pairwise(route) for c, d in edges))
+    return any(_inside(point, edges) for point in route) or any(
+        _crosses(a, b, c, d) for a, b in pairwise(route) for c, d in edges
+    )
 
 
 def _passes_within(route: list[XY], radius_m: float) -> bool:
@@ -80,5 +80,8 @@ def intersects(path: list[Point], hazard: Hazard, destination: Point | None = No
 
 def select_route(routes: list[Route], hazards: list[Hazard], destination: Point | None = None) -> Route | None:
     """Pick the fastest route that avoids every active hazard, or None when all are blocked."""
-    return min((route for route in routes if not any(intersects(route.path, zone, destination) for zone in hazards)),
-               key=lambda route: route.seconds, default=None)
+    return min(
+        (route for route in routes if not any(intersects(route.path, zone, destination) for zone in hazards)),
+        key=lambda route: route.seconds,
+        default=None,
+    )

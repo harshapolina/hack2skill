@@ -64,7 +64,7 @@ class Query:
     def __init__(self, rows, field=None, value=None, size=None):
         self.rows, self.field, self.value, self.size = rows, field, value, size
 
-    def where(self, filter):
+    def where(self, filter):  # noqa: A002 - mirrors the google-cloud-firestore keyword
         return Query(self.rows, filter.field, filter.value)
 
     def limit(self, size):
@@ -72,7 +72,7 @@ class Query:
 
     def stream(self, timeout=None):
         keys = [key for key, row in self.rows.items() if self.field is None or row.get(self.field) == self.value]
-        return [Snapshot(Document(self.rows, key), self.rows[key]) for key in keys[:self.size]]
+        return [Snapshot(Document(self.rows, key), self.rows[key]) for key in keys[: self.size]]
 
 
 class Collection(Query):
@@ -119,10 +119,15 @@ def fake_firestore(monkeypatch):
     base_query.FieldFilter = FieldFilter
     cloud = ModuleType("google.cloud")
     cloud.firestore = firestore
-    modules = {"google": ModuleType("google"), "google.cloud": cloud, "google.cloud.firestore": firestore,
-               "google.api_core": ModuleType("google.api_core"), "google.api_core.exceptions": exceptions,
-               "google.cloud.firestore_v1": ModuleType("google.cloud.firestore_v1"),
-               "google.cloud.firestore_v1.base_query": base_query}
+    modules = {
+        "google": ModuleType("google"),
+        "google.cloud": cloud,
+        "google.cloud.firestore": firestore,
+        "google.api_core": ModuleType("google.api_core"),
+        "google.api_core.exceptions": exceptions,
+        "google.cloud.firestore_v1": ModuleType("google.cloud.firestore_v1"),
+        "google.cloud.firestore_v1.base_query": base_query,
+    }
     for name, module in modules.items():
         monkeypatch.setitem(sys.modules, name, module)
 
@@ -131,9 +136,11 @@ def fake_firestore(monkeypatch):
 def store(request, tmp_path):
     if request.param == "sqlite":
         from services.local_store import LocalStore
+
         return LocalStore(tmp_path / "records.sqlite3")
     request.getfixturevalue("fake_firestore")
     from services.cloud import FirestoreOperations
+
     return FirestoreOperations("test-project")
 
 
@@ -246,6 +253,7 @@ class Publisher:
 
 def test_firestore_outbox_publishes_each_approved_order_once(fake_firestore):
     from services.cloud import FirestoreOperations
+
     store = FirestoreOperations("test-project")
     warehouse, vehicle = stocked(store)
     store.commit_order(order(warehouse, vehicle), "operator")

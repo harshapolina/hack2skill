@@ -54,7 +54,8 @@ def test_safety_and_stock_invariants():
     order = Order(id="order", assignment=assignment, route=provider.routes(assignment)[0], status="awaiting_approval")
     check(order, [])
     for candidate, hazards in [
-        (order, [FLOOD]), (order.model_copy(update={"route": None}), []),
+        (order, [FLOOD]),
+        (order.model_copy(update={"route": None}), []),
         (order.model_copy(update={"assignment": assignment.model_copy(update={"items": {"Water": 0}})}), []),
         (order.model_copy(update={"assignment": assignment.model_copy(update={"items": {"Water": 1000}})}), []),
         (order.model_copy(update={"assignment": assignment.model_copy(update={"items": {"Fuel": 1}})}), []),
@@ -72,7 +73,7 @@ def test_models_and_mock_configuration(monkeypatch):
     with pytest.raises(ValidationError):
         Point(lat=91, lon=0)
     base = scenario()[0].model_dump()
-    for changes in ({"people": 0}, {"items":["Water","Water"]}, {"quantities":{"Water":1}}):
+    for changes in ({"people": 0}, {"items": ["Water", "Water"]}, {"quantities": {"Water": 1}}):
         with pytest.raises(ValidationError):
             ReliefRequest.model_validate({**base, **changes})
     with pytest.raises(ValidationError):

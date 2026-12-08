@@ -17,7 +17,8 @@ from agents import coordinator
 from agents import dispatch_agent as dispatch
 from agents import weather_agent as weather
 from agents.adk_runtime import monitor_parallel
-from agents.explain import PlanFacts, agent_reasoning, manifest, note_step, with_event
+from agents.explain import PlanFacts, agent_reasoning, manifest, minutes, note_step, with_event
+from agents.weather_agent import Readings
 from core.models import AgentReasoning, Hazard, Order, ReliefRequest, Trace, Warehouse
 from services.providers import Providers
 from services.store import MockStore
@@ -29,8 +30,11 @@ MISSION_TTL_S = 7200
 MAX_MISSIONS = 128
 """Upper bound on missions held in memory at once."""
 ACTIVITY_SHOWN = 18
+"""Most recent activity-feed lines returned with a mission snapshot."""
 ALERTS_SHOWN = 10
+"""Most recent alerts returned with a mission snapshot."""
 MONITOR_TIMEOUT_S = 30
+"""Deadline for the parallel monitoring agents in Google live mode."""
 PROGRESS_STEP = 0.25
 """Share of a simulated route covered per tick: four ticks from depot to shelter."""
 HALFWAY, APPROACHING = 0.5, 0.75
@@ -43,7 +47,7 @@ class Mission:
     providers: Providers
     requests: list[ReliefRequest]
     orders: list[Order]
-    weather: dict
+    weather: Readings
     unmatched: list[str]
     activity: list[Trace]
     explanation: str = ""
@@ -58,11 +62,31 @@ class Mission:
 
     def snapshot(self, key: str) -> dict[str, Any]:
         """Return the current mission view for the dashboard."""
-        return {"id": key, "revision": self.revision, "orders": self.orders, "weather": self.weather,
-                "unmatched": self.unmatched, "activity": self.activity[-ACTIVITY_SHOWN:], "hazards": self.hazards,
-                "alerts": self.alerts[-ALERTS_SHOWN:], "affected": self.affected, "explanation": self.explanation,
-                "warehouses": self.warehouses,
-                "requests": self.requests, "simulation": self.simulation, "reasoning": self.reasoning}
+        return {
+            "id": key,
+            "revision": self.revision,
+            "orders": self.orders,
+            "weather": self.weather,
+            "unmatched": self.unmatched,
+            "activity": self.activity[-ACTIVITY_SHOWN:],
+            "hazards": self.hazards,
+            "alerts": self.alerts[-ALERTS_SHOWN:],
+            "affected": self.affected,
+            "explanation": self.explanation,
+            "warehouses": self.warehouses,
+            "requests": self.requests,
+            "simulation": self.simulation,
+            "reasoning": self.reasoning,
+        }
+
+    def find(self, order_id: str) -> Order | None:
+        """Return the order with this ID, or None."""
+        return next((order for order in self.orders if order.id == order_id), None)
+
+    def replace(self, updated: Order) -> None:
+        """Swap in a new version of one order and bump the revision, so stale approvals are refused."""
+        self.orders = [updated if order.id == updated.id else order for order in self.orders]
+        self.revision += 1
 
     @property
     def warehouses(self) -> list[Warehouse]:
@@ -86,8 +110,9 @@ def current_hazards(request: Request) -> list[Hazard]:
     persisted = repository.list_hazards() if not state.settings.mocks and hasattr(repository, "list_hazards") else []
     with state.lock:
         state.hazards.update((hazard.id, hazard) for hazard in persisted)
-        state.hazards = {key: value for key, value in state.hazards.items()
-                         if value.expires_at is None or value.expires_at > time()}
+        state.hazards = {
+            key: value for key, value in state.hazards.items() if value.expires_at is None or value.expires_at > time()
+        }
         return list(state.hazards.values())
 
 
@@ -123,22 +148,29 @@ def record_hazard(mission: Mission, zone: Hazard) -> None:
     if prior and prior.model_dump(exclude={"expires_at"}) == zone.model_dump(exclude={"expires_at"}):
         mission.hazards = [zone if item.id == zone.id else item for item in mission.hazards]
         return
-    hazards = [item for item in mission.hazards if item.id != zone.id and
-               (item.expires_at is None or item.expires_at > time())] + [zone]
+    hazards = [
+        item for item in mission.hazards if item.id != zone.id and (item.expires_at is None or item.expires_at > time())
+    ] + [zone]
     orders, changed = coordinator.replan(mission.orders, zone, hazards, mission.providers)
     mission.hazards, mission.orders, mission.affected = hazards, orders, changed
     _save_reviews(mission, changed)
     mission.alerts.append(f"{zone.severity} hazard recorded. {len(changed)} intersecting routes reviewed.")
     mission.activity.append(Trace(agent="Weather & Hazard", detail=f"Recorded {zone.severity} hazard geometry."))
-    mission.activity.append(Trace(agent="Route", detail=f"Replanned {len(changed)} affected routes. "
-                                                         "Other routes stayed in place."))
-    mission.reasoning = note_step(mission.reasoning, "Route", f"Hazard {zone.id} recorded: {len(changed)} route(s) "
-                                  "crossed it and were re-planned; routes that avoid it were left unchanged.")
+    mission.activity.append(
+        Trace(agent="Route", detail=f"Replanned {len(changed)} affected routes. Other routes stayed in place.")
+    )
+    mission.reasoning = note_step(
+        mission.reasoning,
+        "Route",
+        f"Hazard {zone.id} recorded: {len(changed)} route(s) "
+        "crossed it and were re-planned; routes that avoid it were left unchanged.",
+    )
     mission.revision += 1
 
 
-async def _plan(request: Request, needs: list[ReliefRequest], drill: bool,
-                context: dict[str, Any]) -> tuple[Providers, list[Hazard], coordinator.Plan]:
+async def _plan(
+    request: Request, needs: list[ReliefRequest], drill: bool, context: dict[str, Any]
+) -> tuple[Providers, list[Hazard], coordinator.Plan]:
     """Run the monitoring agents in parallel and build order proposals, without committing anything."""
     state = request.app.state
     simulation = state.settings.mocks or drill
@@ -147,10 +179,12 @@ async def _plan(request: Request, needs: list[ReliefRequest], drill: bool,
         provider = Providers(True) if simulation else state.providers
         monitored = None
         if not simulation and not state.settings.public:
-            monitored = await asyncio.wait_for(monitor_parallel(
-                coordinator.monitoring(provider, needs, True)), timeout=MONITOR_TIMEOUT_S)
-        plan = await asyncio.to_thread(coordinator.build_plan, provider, needs, hazards, not simulation, monitored,
-                                       context)
+            monitored = await asyncio.wait_for(
+                monitor_parallel(coordinator.monitoring(provider, needs, True)), timeout=MONITOR_TIMEOUT_S
+            )
+        plan = await asyncio.to_thread(
+            coordinator.build_plan, provider, needs, hazards, not simulation, monitored, context
+        )
     except Exception:
         log.warning("plan_provider_unavailable")
         raise HTTPException(502, "Operational data was unavailable. Retry the mission.") from None
@@ -159,14 +193,17 @@ async def _plan(request: Request, needs: list[ReliefRequest], drill: bool,
 
 async def _explain(request: Request, mission: Mission) -> str:
     """Ask the Coordinator's reasoning engine to summarise the plan; return the engine label it used."""
-    facts = [{
-        "destination": row.assignment.request.name,
-        "items": row.assignment.items,
-        "vehicle": row.assignment.vehicle.id,
-        "route_minutes": (row.route.seconds + 59) // 60 if row.route else None,
-        "hazards_avoided": [zone.id for zone in mission.hazards] if row.route else [],
-        "status": row.status,
-    } for row in mission.orders]
+    facts = [
+        {
+            "destination": row.assignment.request.name,
+            "items": row.assignment.items,
+            "vehicle": row.assignment.vehicle.id,
+            "route_minutes": minutes(row.route.seconds) if row.route else None,
+            "hazards_avoided": [zone.id for zone in mission.hazards] if row.route else [],
+            "status": row.status,
+        }
+        for row in mission.orders
+    ]
     try:
         mission.explanation, engine = await request.app.state.reasoning.explain_traced(facts)
         return engine.replace("Rule-based parser", "Rule-based summary")
@@ -181,8 +218,9 @@ def _store(request: Request, mission: Mission) -> str:
     state = request.app.state
     key = uuid4().hex
     with state.lock:
-        for old in [identifier for identifier, value in state.missions.items()
-                    if monotonic() - value.created > MISSION_TTL_S]:
+        for old in [
+            identifier for identifier, value in state.missions.items() if monotonic() - value.created > MISSION_TTL_S
+        ]:
             state.missions.pop(old)
         if len(state.missions) >= MAX_MISSIONS:
             raise HTTPException(503, "Mission capacity reached.")
@@ -191,24 +229,42 @@ def _store(request: Request, mission: Mission) -> str:
     return key
 
 
-async def create(request: Request, needs: list[ReliefRequest], alerts: list[str] | None = None, *, drill: bool = False,
-                 notes: dict[str, list[str]] | None = None, demand_engine: str = "Seeded scenario") -> tuple[Mission, str]:
+async def create(
+    request: Request,
+    needs: list[ReliefRequest],
+    alerts: list[str] | None = None,
+    *,
+    drill: bool = False,
+    notes: dict[str, list[str]] | None = None,
+    demand_engine: str = "Seeded scenario",
+) -> tuple[Mission, str]:
     """Plan a new mission with shared hazards or isolated drill data."""
     state = request.app.state
     context: dict[str, Any] = {}
     provider, hazards, (orders, readings, unmatched, trace) = await _plan(request, needs, drill, context)
-    mission = Mission(provider, needs, orders, readings, unmatched, trace, simulation=state.settings.mocks or drill,
-                      hazards=hazards)
+    mission = Mission(
+        provider, needs, orders, readings, unmatched, trace, simulation=state.settings.mocks or drill, hazards=hazards
+    )
     mission.alerts = alerts or []
     for zone in weather.advisory_zones(needs, mission.weather):
         if not drill:
             await asyncio.to_thread(share_hazard, request, zone)
         await asyncio.to_thread(record_hazard, mission, zone)
     coordinator_engine = await _explain(request, mission)
-    mission.reasoning = agent_reasoning(PlanFacts(
-        requests=needs, readings=mission.weather, depots=context.get("depots", []), trucks=context.get("trucks", []),
-        orders=mission.orders, unmatched=mission.unmatched, hazards=mission.hazards, notes=notes or {},
-        demand_engine=demand_engine, coordinator_engine=coordinator_engine))
+    mission.reasoning = agent_reasoning(
+        PlanFacts(
+            requests=needs,
+            readings=mission.weather,
+            depots=context.get("depots", []),
+            trucks=context.get("trucks", []),
+            orders=mission.orders,
+            unmatched=mission.unmatched,
+            hazards=mission.hazards,
+            notes=notes or {},
+            demand_engine=demand_engine,
+            coordinator_engine=coordinator_engine,
+        )
+    )
     if getattr(state, "autopilot", False):
         autopilot(mission)
     key = _store(request, mission)
@@ -227,9 +283,12 @@ def _autopilot_order(mission: Mission, order: Order) -> tuple[Order, bool]:
     except Exception:
         log.warning("autopilot_commit_failed")
         return with_event(order, "Autopilot could not save the reservation; the order waits for an operator."), False
-    return with_event(committed, "Autopilot approved: stock, capacity and hazard checks passed. Reserved "
-                                 f"{manifest(order.assignment.items)} at {order.assignment.warehouse.name}; "
-                                 f"{order.assignment.vehicle.id} dispatched."), True
+    return with_event(
+        committed,
+        "Autopilot approved: stock, capacity and hazard checks passed. Reserved "
+        f"{manifest(order.assignment.items)} at {order.assignment.warehouse.name}; "
+        f"{order.assignment.vehicle.id} dispatched.",
+    ), True
 
 
 def autopilot(mission: Mission) -> None:
@@ -242,17 +301,25 @@ def autopilot(mission: Mission) -> None:
             mission.providers.events.flush()
         except Exception:
             mission.alerts.append("Orders saved. Event publication is pending retry.")
-    mission.reasoning = note_step(mission.reasoning, "Dispatch", f"Autopilot on: approved {approved} of "
-                                  f"{len(mission.orders)} order(s) that passed every stock, capacity and hazard "
-                                  "check; any others wait for an operator.")
-    mission.activity.append(Trace(agent="Dispatch", detail=f"Autopilot dispatched {approved} order(s) without waiting."))
+    mission.reasoning = note_step(
+        mission.reasoning,
+        "Dispatch",
+        f"Autopilot on: approved {approved} of "
+        f"{len(mission.orders)} order(s) that passed every stock, capacity and hazard "
+        "check; any others wait for an operator.",
+    )
+    mission.activity.append(
+        Trace(agent="Dispatch", detail=f"Autopilot dispatched {approved} order(s) without waiting.")
+    )
 
 
 def delivery_stage(order: Order, progress: float) -> str:
     """Describe where a simulated delivery has reached."""
     if progress >= 1:
-        return (f"Arrived at {order.assignment.request.name}. Handed over {manifest(order.assignment.items)}; "
-                f"{order.assignment.vehicle.id} is free again.")
+        return (
+            f"Arrived at {order.assignment.request.name}. Handed over {manifest(order.assignment.items)}; "
+            f"{order.assignment.vehicle.id} is free again."
+        )
     if progress >= APPROACHING:
         return f"Approaching {order.assignment.request.name}."
     if progress >= HALFWAY:
@@ -280,9 +347,10 @@ def _move(mission: Mission, order: Order) -> Order:
     if order.status != "dispatched":
         return order
     progress = min(1, order.progress + PROGRESS_STEP)
-    moved = with_event(order.model_copy(update={"progress": progress,
-                                                "status": "delivered" if progress == 1 else "dispatched"}),
-                       delivery_stage(order, progress))
+    moved = with_event(
+        order.model_copy(update={"progress": progress, "status": "delivered" if progress == 1 else "dispatched"}),
+        delivery_stage(order, progress),
+    )
     if progress == 1:
         if isinstance(mission.providers.operations, MockStore):  # simulated missions always use the demo store
             mission.providers.operations.arrive(moved)

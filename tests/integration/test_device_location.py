@@ -14,7 +14,12 @@ LB_NAGAR_SHELTER = {"lat": 17.350, "lon": 78.548}
 
 def client():
     test = TestClient(create_app(Settings(True, "reliefnet-demo", "scheduler", "", "")))
-    assert test.post("/api/auth/login", json={"email": "operator@reliefnet.demo", "password": "ReliefNet-2026"}).status_code == 200
+    assert (
+        test.post(
+            "/api/auth/login", json={"email": "operator@reliefnet.demo", "password": "ReliefNet-2026"}
+        ).status_code
+        == 200
+    )
     return test
 
 
@@ -41,8 +46,9 @@ def test_device_location_request_uses_nearest_depot(location, depot):
 
 def test_device_outside_hyderabad_is_rejected():
     with client() as test:
-        response = test.post("/api/requests", json={"text": "40 people need water.",
-                                                    "location": {"lat": 12.97, "lon": 77.59}})
+        response = test.post(
+            "/api/requests", json={"text": "40 people need water.", "location": {"lat": 12.97, "lon": 77.59}}
+        )
         assert response.status_code == 422
         assert "Hyderabad" in response.json()["detail"]
 

@@ -20,14 +20,38 @@ def test_keyless_live_request_to_handoff(tmp_path, monkeypatch):
         if host == "nominatim.openstreetmap.org":
             is_depot = "depot" in request.url.params["q"]
             assert request.url.params["format"] == "jsonv2"
-            return httpx.Response(200, json=[{"lat": "17.44" if is_depot else "17.46",
-                "lon": "78.38" if is_depot else "78.42", "display_name": request.url.params["q"]}])
+            return httpx.Response(
+                200,
+                json=[
+                    {
+                        "lat": "17.44" if is_depot else "17.46",
+                        "lon": "78.38" if is_depot else "78.42",
+                        "display_name": request.url.params["q"],
+                    }
+                ],
+            )
         if host == "api.open-meteo.com":
-            return httpx.Response(200, json={"current": {
-                "temperature_2m": 28, "weather_code": 65, "precipitation": 8, "time": "2026-12-08T08:00"}})
+            return httpx.Response(
+                200,
+                json={
+                    "current": {
+                        "temperature_2m": 28,
+                        "weather_code": 65,
+                        "precipitation": 8,
+                        "time": "2026-12-08T08:00",
+                    }
+                },
+            )
         assert host == "routing.openstreetmap.de"
-        return httpx.Response(200, json={"code": "Ok", "routes": [{"distance": 4910.2, "duration": 841,
-            "geometry": {"coordinates": [[78.38, 17.44], [78.42, 17.46]]}}]})
+        return httpx.Response(
+            200,
+            json={
+                "code": "Ok",
+                "routes": [
+                    {"distance": 4910.2, "duration": 841, "geometry": {"coordinates": [[78.38, 17.44], [78.42, 17.46]]}}
+                ],
+            },
+        )
 
     db_path = tmp_path / "field.sqlite3"
     operator = {"X-Operator-Key": "operator-for-keyless-test"}
@@ -41,7 +65,9 @@ def test_keyless_live_request_to_handoff(tmp_path, monkeypatch):
             depot = {"id": "depot", "name": "Depot", "address": "Public depot, Hyderabad", "stock": {"Food packs": 100}}
             assert app.post("/api/live/warehouses", headers=operator, json=depot).status_code == 200
             assert app.post("/api/live/warehouses", headers=operator, json=depot).status_code == 409
-            assert app.post("/api/live/vehicles", headers=operator, json={"id": "van", "capacity": 80}).status_code == 200
+            assert (
+                app.post("/api/live/vehicles", headers=operator, json={"id": "van", "capacity": 80}).status_code == 200
+            )
             link = app.post("/api/live/vehicles/van/driver-link", headers=operator, json={}).json()
             gps = {"location": {"lat": 17.44, "lon": 78.38}, "observed_at": time(), "accuracy_m": 15}
             driver = {"X-Driver-Token": link["path"].split("#")[1]}
@@ -59,11 +85,14 @@ def test_keyless_live_request_to_handoff(tmp_path, monkeypatch):
             assert order["route"]["meters"] == 4910
             assert order["route"]["source"] == "OSRM · OpenStreetMap"
             prefix = f"/api/missions/{mission['id']}/orders/{order['id']}"
-            approved = app.post(prefix + "/approve", headers=operator, json={"revision": mission["revision"], "confirmed": True})
+            approved = app.post(
+                prefix + "/approve", headers=operator, json={"revision": mission["revision"], "confirmed": True}
+            )
             assert approved.status_code == 200, approved.text
             assert provider.fleet()[0].available is False
-            finished = app.post(prefix + "/handoff", headers=operator,
-                                json={"revision": approved.json()["revision"], "confirmed": True})
+            finished = app.post(
+                prefix + "/handoff", headers=operator, json={"revision": approved.json()["revision"], "confirmed": True}
+            )
             assert finished.status_code == 200, finished.text
             assert finished.json()["orders"][0]["status"] == "delivered"
             reopened = LocalStore(db_path)
@@ -95,6 +124,7 @@ def test_live_flood_drill_is_key_protected_and_isolated(tmp_path, monkeypatch):
 
 def test_google_mode_can_open_flood_drill_without_cloud_calls(monkeypatch):
     from services.providers import Providers
+
     live = Providers(True)
     monkeypatch.setattr("api.main.Providers", lambda *args: live)
     key = {"X-Operator-Key": "private-operator-test-key"}

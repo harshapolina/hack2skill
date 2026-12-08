@@ -18,20 +18,41 @@ def test_maps_request_contracts_and_cache():
         if request.url.host == "weather.googleapis.com":
             assert request.headers["X-Goog-Api-Key"] == "test-only"
             assert request.url.params["location.latitude"] == "17.46"
-            return httpx.Response(200, json={"temperature": {"degrees": 26},
-                "weatherCondition": {"type": "HEAVY_RAIN", "description": {"text": "Heavy rain"}}})
+            return httpx.Response(
+                200,
+                json={
+                    "temperature": {"degrees": 26},
+                    "weatherCondition": {"type": "HEAVY_RAIN", "description": {"text": "Heavy rain"}},
+                },
+            )
         if request.url.host == "maps.googleapis.com":
             assert request.url.params["address"] == "Ward 4"
-            return httpx.Response(200, json={"status": "OK", "results": [{
-                "formatted_address": "Ward 4", "geometry": {"location": {"lat": 17.46, "lng": 78.42}}
-            }]})
+            return httpx.Response(
+                200,
+                json={
+                    "status": "OK",
+                    "results": [
+                        {"formatted_address": "Ward 4", "geometry": {"location": {"lat": 17.46, "lng": 78.42}}}
+                    ],
+                },
+            )
         data = json.loads(request.content)
         assert request.url.host == "routes.googleapis.com"
         assert data["polylineEncoding"] == "GEO_JSON_LINESTRING"
         assert data["computeAlternativeRoutes"]
         assert "routes.polyline.geoJsonLinestring" in request.headers["X-Goog-FieldMask"]
-        return httpx.Response(200, json={"routes": [{"duration": "120s", "distanceMeters": 900,
-            "polyline": {"geoJsonLinestring": {"coordinates": [[78.38, 17.44], [78.42, 17.46]]}}}]})
+        return httpx.Response(
+            200,
+            json={
+                "routes": [
+                    {
+                        "duration": "120s",
+                        "distanceMeters": 900,
+                        "polyline": {"geoJsonLinestring": {"coordinates": [[78.38, 17.44], [78.42, 17.46]]}},
+                    }
+                ]
+            },
+        )
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         maps = GoogleMaps("test-only", client)

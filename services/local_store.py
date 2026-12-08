@@ -1,14 +1,17 @@
 """Persistent keyless live records and transactional dispatch."""
+
 import sqlite3
 from contextlib import closing, contextmanager
 from pathlib import Path
 from time import time
 from typing import Iterator
 
-from core.hazards import distance
-from core.limits import VEHICLE_DRIFT_M, gps_is_fresh
 from core.matching import reserve_stock
 from core.models import Hazard, Order, Point, Vehicle, Warehouse
+from core.safety import confirm_unchanged
+
+SQLITE_TIMEOUT_S = 8
+"""How long a writer waits for another transaction's lock before giving up."""
 
 
 class LocalStore:
@@ -28,7 +31,7 @@ class LocalStore:
     @contextmanager
     def connection(self, write: bool = False) -> Iterator[sqlite3.Connection]:
         """Open a SQLite connection with a write transaction when requested."""
-        with closing(sqlite3.connect(self.path, timeout=8)) as db, db:
+        with closing(sqlite3.connect(self.path, timeout=SQLITE_TIMEOUT_S)) as db, db:
             if write:
                 db.execute("BEGIN IMMEDIATE")
             yield db
@@ -46,8 +49,10 @@ class LocalStore:
     def save_hazard(self, hazard: Hazard) -> None:
         """Persist or refresh one shared hazard."""
         with self.connection(write=True) as db:
-            db.execute("INSERT INTO hazards VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
-                       (hazard.id, hazard.model_dump_json()))
+            db.execute(
+                "INSERT INTO hazards VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET payload=excluded.payload",
+                (hazard.id, hazard.model_dump_json()),
+            )
 
     def fleet(self) -> list[Vehicle]:
         """Load local vehicle records."""
@@ -65,15 +70,19 @@ class LocalStore:
     def require_vehicle(self, identifier: str) -> None:
         """Require a registered vehicle before issuing its GPS link."""
         with self.connection() as db:
-            if not db.execute("SELECT id FROM registrations WHERE id=? UNION SELECT id FROM fleet WHERE id=?",
-                              (identifier, identifier)).fetchone():
+            if not db.execute(
+                "SELECT id FROM registrations WHERE id=? UNION SELECT id FROM fleet WHERE id=?",
+                (identifier, identifier),
+            ).fetchone():
                 raise KeyError(identifier)
 
     def register_vehicle(self, identifier: str, capacity: int) -> None:
         """Create a local vehicle registration awaiting GPS."""
         with self.connection(write=True) as db:
-            if db.execute("SELECT id FROM fleet WHERE id=? UNION SELECT id FROM registrations WHERE id=?",
-                          (identifier, identifier)).fetchone():
+            if db.execute(
+                "SELECT id FROM fleet WHERE id=? UNION SELECT id FROM registrations WHERE id=?",
+                (identifier, identifier),
+            ).fetchone():
                 raise ValueError("This vehicle ID already exists.")
             db.execute("INSERT INTO registrations VALUES (?, ?)", (identifier, capacity))
 
@@ -91,12 +100,13 @@ class LocalStore:
             registration = db.execute("SELECT capacity FROM registrations WHERE id=?", (identifier,)).fetchone()
             if not registration:
                 raise KeyError(identifier)
-            vehicle = Vehicle(id=identifier, location=position, updated_at=observed,
-                              available=True, capacity=registration[0])
+            vehicle = Vehicle(
+                id=identifier, location=position, updated_at=observed, available=True, capacity=registration[0]
+            )
             db.execute("INSERT INTO fleet VALUES (?, ?)", (identifier, vehicle.model_dump_json()))
             db.execute("DELETE FROM registrations WHERE id=?", (identifier,))
 
-    def commit_order(self, order: Order, actor: str) -> None:
+    def commit_order(self, order: Order, actor: str) -> None:  # noqa: ARG002 - the order row is the audit record
         """Reserve stock and fleet capacity in one local transaction."""
         assignment = order.assignment
         with self.connection(write=True) as db:
@@ -108,12 +118,7 @@ class LocalStore:
                 raise ValueError("The assigned warehouse or vehicle is missing.")
             depot = Warehouse.model_validate_json(raw_depot[0])
             vehicle = Vehicle.model_validate_json(raw_vehicle[0])
-            if (not vehicle.available or vehicle.capacity < sum(assignment.items.values())
-                    or not gps_is_fresh(vehicle.updated_at, time())
-                    or distance(vehicle.location, assignment.vehicle.location) > VEHICLE_DRIFT_M):
-                raise ValueError("Vehicle location or availability changed. Replan before approval.")
-            if depot.location != assignment.warehouse.location:
-                raise ValueError("Warehouse location changed. Replan before approval.")
+            confirm_unchanged(order, vehicle, depot.location, time())
             updated = depot.model_copy(update={"stock": reserve_stock(depot.stock, assignment.items)})
             assigned = vehicle.model_copy(update={"available": False})
             db.execute("UPDATE warehouses SET payload=? WHERE id=?", (updated.model_dump_json(), depot.id))
@@ -123,8 +128,10 @@ class LocalStore:
     def save_review(self, order: Order) -> None:
         """Persist a new route review state for a dispatched order."""
         with self.connection(write=True) as db:
-            db.execute("UPDATE orders SET status=?, payload=? WHERE id=? AND status='dispatched'",
-                       (order.status, order.model_dump_json(), order.id))
+            db.execute(
+                "UPDATE orders SET status=?, payload=? WHERE id=? AND status='dispatched'",
+                (order.status, order.model_dump_json(), order.id),
+            )
 
     def confirm_delivery(self, order: Order) -> None:
         """Confirm a local handoff and release its vehicle transactionally."""
@@ -140,5 +147,8 @@ class LocalStore:
                 raise ValueError("Assigned vehicle no longer exists.")
             vehicle = Vehicle.model_validate_json(raw[0]).model_copy(update={"available": True})
             delivered = order.model_copy(update={"status": "delivered", "progress": 1})
-            db.execute("UPDATE orders SET status=?, payload=? WHERE id=?", (delivered.status, delivered.model_dump_json(), order.id))
+            db.execute(
+                "UPDATE orders SET status=?, payload=? WHERE id=?",
+                (delivered.status, delivered.model_dump_json(), order.id),
+            )
             db.execute("UPDATE fleet SET payload=? WHERE id=?", (vehicle.model_dump_json(), identifier))

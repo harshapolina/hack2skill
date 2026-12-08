@@ -15,8 +15,9 @@ def in_service_area(point: Point) -> bool:
     return MIN_LAT <= point.lat <= MAX_LAT and MIN_LON <= point.lon <= MAX_LON
 
 
-def nearby_depots(depots: list[Warehouse], target: Point,
-                  radius_m: float = NEARBY_DEPOT_RADIUS_M) -> list[tuple[Warehouse, float]]:
+def nearby_depots(
+    depots: list[Warehouse], target: Point, radius_m: float = NEARBY_DEPOT_RADIUS_M
+) -> list[tuple[Warehouse, float]]:
     """Return depots within the radius, nearest first, or every depot if none is that close."""
     ranked = sorted(((depot, distance(depot.location, target)) for depot in depots), key=lambda row: row[1])
     close = [row for row in ranked if row[1] <= radius_m]

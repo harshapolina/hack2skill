@@ -19,14 +19,22 @@ def client(maximum=80):
 
 
 def approve(test, mission, order):
-    return test.post(f"/api/missions/{mission['id']}/orders/{order['id']}/approve",
-                     headers=HEAD, json={"revision": mission["revision"], "confirmed": True})
+    return test.post(
+        f"/api/missions/{mission['id']}/orders/{order['id']}/approve",
+        headers=HEAD,
+        json={"revision": mission["revision"], "confirmed": True},
+    )
 
 
 def test_manual_request_approval_stock_and_delivery():
     with client() as test:
-        response = test.post("/api/requests", headers=HEAD,
-            json={"text": "Flood in Ward 4. Govt School shelter has 120 people. Need water, food, medicine. Bridge road underwater."})
+        response = test.post(
+            "/api/requests",
+            headers=HEAD,
+            json={
+                "text": "Flood in Ward 4. Govt School shelter has 120 people. Need water, food, medicine. Bridge road underwater."
+            },
+        )
         assert response.status_code == 200, response.text
         mission = response.json()
         assert len(mission["orders"]) == 2

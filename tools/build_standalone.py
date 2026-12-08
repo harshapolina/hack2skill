@@ -15,9 +15,11 @@ OUTPUT = ROOT / "dist" / "ReliefNet-Standalone.html"
 # In-browser stand-ins for the FastAPI server, in load order: data, public services, agents, mission actions, API router.
 LOCAL_PARTS = ("local_data.js", "local_services.js", "local_planner.js", "local_actions.js", "local_server.js")
 
-CSP = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
-       "form-action 'none'; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com "
-       "https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://generativelanguage.googleapis.com")
+CSP = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; "
+    "form-action 'none'; connect-src https://api.open-meteo.com https://geocoding-api.open-meteo.com "
+    "https://routing.openstreetmap.de https://nominatim.openstreetmap.org https://generativelanguage.googleapis.com"
+)
 LOCAL_API = """async function api(path, body) {
   try { return await ReliefLocal.request(path, body); }
   catch (error) {
@@ -53,13 +55,18 @@ def build() -> str:
     app = dashboard_script(html)
     agents = "\n".join((PARTS / name).read_text(encoding="utf-8") for name in LOCAL_PARTS)
 
-    app, count = re.subn(r"async function api\(path, body\) \{.*?\n\}\n", lambda _: LOCAL_API, app, count=1, flags=re.S)
+    app, count = re.subn(
+        r"async function api\(path, body\) \{.*?\n\}\n", lambda _: LOCAL_API, app, count=1, flags=re.DOTALL
+    )
     if count != 1:
         raise SystemExit("Could not find api() in web/js/core.js")
     local = "const ReliefLocal = (() => {\n" + agents + "\nreturn { request, geminiKey };\n})();\n"
 
-    html = replace_once(html, '<meta charset="utf-8">',
-                        f'<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="{CSP}">')
+    html = replace_once(
+        html,
+        '<meta charset="utf-8">',
+        f'<meta charset="utf-8">\n  <meta http-equiv="Content-Security-Policy" content="{CSP}">',
+    )
     html = replace_once(html, '<link rel="stylesheet" href="/assets/styles.css">', "<style>\n" + css + "\n</style>")
     html = SCRIPT_TAG.sub("", html)
     script = local + "\n" + app.replace("</script", "<\\/script")

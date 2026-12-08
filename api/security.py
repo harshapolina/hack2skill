@@ -17,6 +17,13 @@ from core.models import ROLES, UserView
 
 SESSION_COOKIE = "reliefnet_session"
 SESSION_SECONDS = 8 * 60 * 60
+"""A session lasts one eight-hour shift."""
+RATE_WINDOW_S = 60
+"""Rolling window the per-client request limit counts over."""
+DEFAULT_RATE_LIMIT = 80
+"""Requests one client may make per window."""
+TOKEN_ID_BYTES = 12
+SECRET_BYTES = 32
 SERVICE_PRINCIPAL = UserView(email="service@reliefnet.local", name="Service key", role="operator")
 OPEN_ACCESS_USER = UserView(email="team@reliefnet.local", name="Operations team", role="admin")
 
@@ -25,16 +32,17 @@ class Sessions:
     """Stateless HMAC-signed session tokens with server-side revocation on sign-out."""
 
     def __init__(self, secret: str | None = None) -> None:
-        self.secret = (secret or secrets.token_urlsafe(32)).encode()
+        self.secret = (secret or secrets.token_urlsafe(SECRET_BYTES)).encode()
         self.revoked: dict[str, int] = {}
         self.lock = Lock()
 
     def _sign(self, body: bytes) -> str:
+        """Return the unpadded URL-safe HMAC-SHA256 signature of a token body."""
         return base64.urlsafe_b64encode(hmac.new(self.secret, body, hashlib.sha256).digest()).decode().rstrip("=")
 
     def issue(self, email: str) -> str:
         """Create a token for the account that expires after one shift."""
-        payload = {"sub": email, "exp": int(time()) + SESSION_SECONDS, "jti": secrets.token_urlsafe(12)}
+        payload = {"sub": email, "exp": int(time()) + SESSION_SECONDS, "jti": secrets.token_urlsafe(TOKEN_ID_BYTES)}
         body = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode()).decode().rstrip("=")
         return body + "." + self._sign(body.encode())
 
@@ -64,8 +72,15 @@ class Sessions:
 
 def set_session_cookie(request: Request, response: Response, token: str) -> None:
     """Store the session in an HttpOnly, SameSite=Strict cookie that scripts cannot read."""
-    response.set_cookie(SESSION_COOKIE, token, max_age=SESSION_SECONDS, httponly=True, samesite="strict",
-                        secure=request.url.scheme == "https", path="/")
+    response.set_cookie(
+        SESSION_COOKIE,
+        token,
+        max_age=SESSION_SECONDS,
+        httponly=True,
+        samesite="strict",
+        secure=request.url.scheme == "https",
+        path="/",
+    )
 
 
 def current_user(request: Request) -> UserView | None:
@@ -107,7 +122,7 @@ def require_key(request: Request, scheduler: bool = False, role: str = "operator
 class RateLimit:
     """Rolling one-minute request limit per client, with a cap on how many clients are tracked."""
 
-    def __init__(self, maximum: int = 80) -> None:
+    def __init__(self, maximum: int = DEFAULT_RATE_LIMIT) -> None:
         self.maximum = maximum
         self.clients: defaultdict[str, deque[float]] = defaultdict(deque)
         self.lock = Lock()
@@ -118,7 +133,7 @@ class RateLimit:
         with self.lock:
             for key in list(self.clients):
                 samples = self.clients[key]
-                while samples and samples[0] <= now - 60:
+                while samples and samples[0] <= now - RATE_WINDOW_S:
                     samples.popleft()
                 if not samples:
                     del self.clients[key]

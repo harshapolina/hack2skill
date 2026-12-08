@@ -1,4 +1,3 @@
-
 """Real Hyderabad weather, roads and addresses for the seeded demo, with offline fallbacks."""
 
 import logging
@@ -8,7 +7,7 @@ from itertools import pairwise
 from typing import ClassVar
 
 from core.hazards import distance
-from core.models import Assignment, Point, Route
+from core.models import Assignment, Place, Point, Route, WeatherReading, without_repeats
 from core.region import SERVICE_AREA, in_service_area
 from core.seed import A, B, DemoProviders
 
@@ -39,7 +38,7 @@ class HyderabadWeather:
         self.public = public
         self.simulated = DemoProviders()
 
-    def weather(self, points: list[Point]) -> list[dict]:
+    def weather(self, points: list[Point]) -> list[WeatherReading]:
         """Return current weather for each point."""
         if self.public is None:
             return self.simulated.weather(points)
@@ -73,13 +72,13 @@ class HyderabadRoutes:
 
 def straight_line(assignment: Assignment) -> Route:
     """Estimate a route when no road network is reachable."""
-    stops = [assignment.vehicle.location, assignment.warehouse.location, assignment.request.location]
-    path = [point for index, point in enumerate(stops) if index == 0 or point != stops[index - 1]]
+    path = without_repeats([assignment.vehicle.location, assignment.warehouse.location, assignment.request.location])
     if len(path) < MIN_ROUTE_POINTS:
         path = [path[0], path[0]]
     meters = round(sum(distance(a, b) for a, b in pairwise(path)) * ROAD_DETOUR_FACTOR)
-    return Route(path=path, meters=meters, seconds=round(meters / FALLBACK_SPEED_M_PER_S),
-                 source="Straight-line estimate")
+    return Route(
+        path=path, meters=meters, seconds=round(meters / FALLBACK_SPEED_M_PER_S), source="Straight-line estimate"
+    )
 
 
 class HyderabadGeocoder:
@@ -90,7 +89,7 @@ class HyderabadGeocoder:
     def __init__(self, public: PublicData | None = None) -> None:
         self.public = public
 
-    def geocode(self, address: str) -> dict:
+    def geocode(self, address: str) -> Place:
         """Resolve an address to a point inside the service area."""
         known = self.KNOWN.get(address.casefold().strip())
         if known is not None:

@@ -62,11 +62,17 @@ def test_roles_limit_what_each_account_can_do():
     assert operator.get("/api/users").status_code == 403
     admin = TestClient(shared)
     login(admin, "admin@reliefnet.demo")
-    created = admin.post("/api/users", json={"email": "Field@Example.org", "name": "Field lead", "role": "operator",
-                                             "password": "Strong-pass-42"})
+    created = admin.post(
+        "/api/users",
+        json={"email": "Field@Example.org", "name": "Field lead", "role": "operator", "password": "Strong-pass-42"},
+    )
     assert created.json()["user"] == {"email": "field@example.org", "name": "Field lead", "role": "operator"}
-    assert admin.post("/api/users", json={"email": "weak@example.org", "name": "Weak", "role": "viewer",
-                                          "password": "aaaaaaaaaa"}).status_code == 422
+    assert (
+        admin.post(
+            "/api/users", json={"email": "weak@example.org", "name": "Weak", "role": "viewer", "password": "aaaaaaaaaa"}
+        ).status_code
+        == 422
+    )
     assert admin.post("/api/users/admin@reliefnet.demo/role", json={"role": "viewer"}).status_code == 409
     assert admin.post("/api/users/field@example.org/role", json={"role": "viewer"}).json()["user"]["role"] == "viewer"
     assert "field@example.org" in {user["email"] for user in admin.get("/api/users").json()["users"]}
@@ -85,8 +91,10 @@ def test_passwords_are_hashed():
 def test_every_agent_explains_its_work_and_orders_keep_a_delivery_log():
     test = TestClient(app())
     login(test, "operator@reliefnet.demo")
-    mission = test.post("/api/requests", json={"text": "Flood: 45 people need water, food and medicine",
-                                               "location": {"lat": 17.401, "lon": 78.556}}).json()
+    mission = test.post(
+        "/api/requests",
+        json={"text": "Flood: 45 people need water, food and medicine", "location": {"lat": 17.401, "lon": 78.556}},
+    ).json()
     assert [card["agent"] for card in mission["reasoning"]] == AGENTS
     assert all(card["steps"] and card["output"] for card in mission["reasoning"])
     demand = next(card for card in mission["reasoning"] if card["agent"] == "Demand")
@@ -94,8 +102,10 @@ def test_every_agent_explains_its_work_and_orders_keep_a_delivery_log():
     order = mission["orders"][0]
     assert order["assignment"]["why"]["candidates"][0]["chosen"] is True
     assert "shortest total trip" in order["assignment"]["why"]["reason"]
-    approved = test.post(f"/api/missions/{mission['id']}/orders/{order['id']}/approve",
-                         json={"revision": mission["revision"], "confirmed": True}).json()
+    approved = test.post(
+        f"/api/missions/{mission['id']}/orders/{order['id']}/approve",
+        json={"revision": mission["revision"], "confirmed": True},
+    ).json()
     for _ in range(4):
         approved = test.post("/api/tick", json={"mission_id": mission["id"]}).json()
     events = [entry["event"] for entry in approved["orders"][0]["timeline"]]

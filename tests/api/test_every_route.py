@@ -17,7 +17,12 @@ MISSING = "0" * 32
 # (method, path, valid body, lowest role allowed). {mid} and {oid} are filled from a live demo mission.
 ROUTES = [
     ("GET", "/api/users", None, "admin"),
-    ("POST", "/api/users", {"email": "new@example.org", "name": "New", "role": "viewer", "password": "Strong-pass-42"}, "admin"),
+    (
+        "POST",
+        "/api/users",
+        {"email": "new@example.org", "name": "New", "role": "viewer", "password": "Strong-pass-42"},
+        "admin",
+    ),
     ("POST", "/api/users/viewer@reliefnet.demo/role", {"role": "viewer"}, "admin"),
     ("POST", "/api/users/nobody@example.org/delete", {}, "admin"),
     ("POST", "/api/ai/gemini", {"key": ""}, "admin"),
@@ -25,7 +30,12 @@ ROUTES = [
     ("POST", "/api/demo", {}, "operator"),
     ("POST", "/api/requests", {"text": "20 people need water", "location": {"lat": 17.40, "lon": 78.55}}, "operator"),
     ("POST", "/api/simulate/flood", {"mission_id": None}, "operator"),
-    ("POST", "/api/missions/{mid}/hazards", {"id": "h1", "center": {"lat": 17.4, "lon": 78.5}, "radius_m": 200}, "operator"),
+    (
+        "POST",
+        "/api/missions/{mid}/hazards",
+        {"id": "h1", "center": {"lat": 17.4, "lon": 78.5}, "radius_m": 200},
+        "operator",
+    ),
     ("GET", "/api/missions/current", None, "viewer"),
     ("GET", "/api/missions/{mid}", None, "viewer"),
     ("POST", "/api/missions/{mid}/orders/{oid}/approve", {"revision": 1, "confirmed": True}, "operator"),
@@ -34,7 +44,12 @@ ROUTES = [
     ("POST", "/api/tick", {"mission_id": "{mid}"}, "operator"),
     ("GET", "/api/live/field", None, "operator"),
     ("POST", "/api/live/location", {"address": "Uppal"}, "operator"),
-    ("POST", "/api/live/warehouses", {"id": "W9", "name": "Depot", "address": "Uppal", "stock": {"Water": 5}}, "operator"),
+    (
+        "POST",
+        "/api/live/warehouses",
+        {"id": "W9", "name": "Depot", "address": "Uppal", "stock": {"Water": 5}},
+        "operator",
+    ),
     ("POST", "/api/live/vehicles", {"id": "V9", "capacity": 5}, "operator"),
     ("POST", "/api/live/vehicles/V9/driver-link", {}, "operator"),
 ]
@@ -99,28 +114,34 @@ def test_unknown_fields_are_rejected(app, mission, method, path, body):
     assert response.status_code == 422
 
 
-@pytest.mark.parametrize(("path", "body"), [
-    ("/api/requests", {"text": "x" * 601}),
-    ("/api/requests", {"text": "20 people need water", "address": "ab"}),
-    ("/api/requests", {"text": "20 people need water", "location": {"lat": 91, "lon": 0}}),
-    ("/api/users", {"email": "not-an-email", "name": "N", "role": "viewer", "password": "Strong-pass-42"}),
-    ("/api/users", {"email": "a@example.org", "name": "N", "role": "superuser", "password": "Strong-pass-42"}),
-    ("/api/ai/gemini", {"key": "k" * 201}),
-    ("/api/tick", {"mission_id": "short"}),
-    ("/api/autopilot", {"enabled": "yes please"}),
-])
+@pytest.mark.parametrize(
+    ("path", "body"),
+    [
+        ("/api/requests", {"text": "x" * 601}),
+        ("/api/requests", {"text": "20 people need water", "address": "ab"}),
+        ("/api/requests", {"text": "20 people need water", "location": {"lat": 91, "lon": 0}}),
+        ("/api/users", {"email": "not-an-email", "name": "N", "role": "viewer", "password": "Strong-pass-42"}),
+        ("/api/users", {"email": "a@example.org", "name": "N", "role": "superuser", "password": "Strong-pass-42"}),
+        ("/api/ai/gemini", {"key": "k" * 201}),
+        ("/api/tick", {"mission_id": "short"}),
+        ("/api/autopilot", {"enabled": "yes please"}),
+    ],
+)
 def test_out_of_range_values_are_rejected(app, path, body):
     assert signed_in(app, "admin").post(path, json=body).status_code == 422
 
 
-@pytest.mark.parametrize(("method", "path", "body"), [
-    ("GET", f"/api/missions/{MISSING}", None),
-    ("POST", f"/api/missions/{MISSING}/orders/x/approve", {"revision": 1, "confirmed": True}),
-    ("POST", f"/api/missions/{MISSING}/hazards", {"id": "h", "center": {"lat": 17.4, "lon": 78.5}, "radius_m": 9}),
-    ("POST", "/api/tick", {"mission_id": MISSING}),
-    ("POST", "/api/users/nobody@example.org/role", {"role": "viewer"}),
-    ("POST", "/api/users/nobody@example.org/delete", {}),
-])
+@pytest.mark.parametrize(
+    ("method", "path", "body"),
+    [
+        ("GET", f"/api/missions/{MISSING}", None),
+        ("POST", f"/api/missions/{MISSING}/orders/x/approve", {"revision": 1, "confirmed": True}),
+        ("POST", f"/api/missions/{MISSING}/hazards", {"id": "h", "center": {"lat": 17.4, "lon": 78.5}, "radius_m": 9}),
+        ("POST", "/api/tick", {"mission_id": MISSING}),
+        ("POST", "/api/users/nobody@example.org/role", {"role": "viewer"}),
+        ("POST", "/api/users/nobody@example.org/delete", {}),
+    ],
+)
 def test_missing_records_answer_404(app, mission, method, path, body):
     assert call(signed_in(app, "admin"), method, path, body, mission).status_code == 404
 
@@ -128,8 +149,10 @@ def test_missing_records_answer_404(app, mission, method, path, body):
 def test_unknown_orders_answer_404(app):
     client = signed_in(app, "operator")
     current = client.post("/api/demo", json={}).json()
-    response = client.post(f"/api/missions/{current['id']}/orders/no-such-order/approve",
-                           json={"revision": current["revision"], "confirmed": True})
+    response = client.post(
+        f"/api/missions/{current['id']}/orders/no-such-order/approve",
+        json={"revision": current["revision"], "confirmed": True},
+    )
     assert response.status_code == 404
 
 
@@ -145,8 +168,12 @@ def test_automation_keys_are_checked(app, mission):
 def test_live_only_routes_say_so_in_demo_mode(app):
     client = signed_in(app, "operator")
     assert client.get("/api/live/field").status_code == 409
-    assert client.post("/api/live/gps", json={"location": {"lat": 17.4, "lon": 78.5}, "accuracy_m": 5,
-                                               "observed_at": 1}).status_code == 409
+    assert (
+        client.post(
+            "/api/live/gps", json={"location": {"lat": 17.4, "lon": 78.5}, "accuracy_m": 5, "observed_at": 1}
+        ).status_code
+        == 409
+    )
 
 
 def test_cross_site_form_posts_are_refused(app):
@@ -157,8 +184,9 @@ def test_cross_site_form_posts_are_refused(app):
 
 
 def test_oversized_bodies_are_refused(app):
-    response = signed_in(app, "operator").post("/api/requests", content=b"{" + b" " * 40000 + b"}",
-                                               headers={"Content-Type": "application/json"})
+    response = signed_in(app, "operator").post(
+        "/api/requests", content=b"{" + b" " * 40000 + b"}", headers={"Content-Type": "application/json"}
+    )
     assert response.status_code == 413
 
 
@@ -176,5 +204,5 @@ def test_no_response_leaks_secrets_hashes_or_stack_traces(app, mission):
     text = "\n".join(bodies)
     for secret in SECRETS:
         assert secret not in text
-    for marker in ("Traceback", "salt", '"hash"', "SESSION_SECRET", "File \""):
+    for marker in ("Traceback", "salt", '"hash"', "SESSION_SECRET", 'File "'):
         assert marker not in text

@@ -1,4 +1,5 @@
 """Authenticated field records, live weather and scoped driver GPS updates."""
+
 import re
 from hmac import compare_digest, digest
 from time import time
@@ -14,8 +15,18 @@ from services.store import FieldStore
 from .security import require_key
 
 router = APIRouter(prefix="/api/live")
-RecordID = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")]
+RECORD_ID_PATTERN = r"[A-Za-z0-9][A-Za-z0-9_-]{0,39}"
+RecordID = Annotated[str, StringConstraints(pattern=rf"^{RECORD_ID_PATTERN}$")]
+DRIVER_TOKEN = re.compile(rf"({RECORD_ID_PATTERN})\.(\d{{1,12}})\.([a-f0-9]{{64}})")
+"""Driver link token: vehicle ID, expiry (Unix seconds) and HMAC-SHA256 signature."""
 GPS_WINDOW_SECONDS = 8 * 60 * 60
+"""A driver link is valid for one eight-hour shift."""
+MAX_GPS_AGE_S = 90
+"""A GPS reading older than this when it arrives is refused as stale."""
+MAX_CLOCK_SKEW_S = 15
+"""How far ahead of the server clock a device timestamp may be."""
+MAX_GPS_ACCURACY_M = 500
+MAX_STOCK_LINES = 20
 
 
 class DepotInput(Model):
@@ -24,7 +35,7 @@ class DepotInput(Model):
     id: RecordID
     name: Name
     address: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=160)]
-    stock: Annotated[dict[Name, Count], Field(min_length=1, max_length=20)]
+    stock: Annotated[dict[Name, Count], Field(min_length=1, max_length=MAX_STOCK_LINES)]
 
 
 class VehicleInput(Model):
@@ -38,7 +49,7 @@ class GPSInput(Model):
     """One GPS fix sent from a driver's phone."""
 
     location: Point
-    accuracy_m: float = Field(ge=0, le=500)
+    accuracy_m: float = Field(ge=0, le=MAX_GPS_ACCURACY_M)
     observed_at: float = Field(gt=0)
 
 
@@ -57,7 +68,7 @@ def live_only(request: Request) -> Providers:
 
 def field_store(providers: Providers) -> FieldStore:
     """Live providers always use a field store (SQLite or Firestore), which keeps depots, vehicles and GPS."""
-    return cast(FieldStore, providers.operations)
+    return cast("FieldStore", providers.operations)
 
 
 def signature(secret: str, identifier: str, expiry: int) -> str:
@@ -69,7 +80,7 @@ def signature(secret: str, identifier: str, expiry: int) -> str:
 def driver_identity(request: Request) -> str:
     """Validate a driver link and return its vehicle ID."""
     token = request.headers.get("X-Driver-Token", "")
-    match = re.fullmatch(r"([A-Za-z0-9][A-Za-z0-9_-]{0,39})\.(\d{1,12})\.([a-f0-9]{64})", token)
+    match = DRIVER_TOKEN.fullmatch(token)
     key = request.app.state.settings.operator_key
     if not match or not key:
         raise HTTPException(401, "A valid driver link is required.")
@@ -160,7 +171,7 @@ def gps(request: Request, data: GPSInput) -> dict[str, Any]:
     identifier = driver_identity(request)
     now = int(time())
     observed = int(data.observed_at)
-    if not now - 90 <= observed <= now + 15:
+    if not now - MAX_GPS_AGE_S <= observed <= now + MAX_CLOCK_SKEW_S:
         raise HTTPException(422, "This GPS reading is stale or the device clock is incorrect.")
     try:
         field_store(providers).record_position(identifier, data.location, min(observed, now))

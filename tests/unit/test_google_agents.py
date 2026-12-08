@@ -47,15 +47,26 @@ class FakeRunner:
                 yield event
             return
         part = SimpleNamespace(text="Two orders are ready for review.", thought=False)
-        yield FakeEvent(content=SimpleNamespace(parts=[SimpleNamespace(text="thinking", thought=True), part]), final=True)
+        yield FakeEvent(
+            content=SimpleNamespace(parts=[SimpleNamespace(text="thinking", thought=True), part]), final=True
+        )
 
 
 @pytest.fixture
 def fake_adk(monkeypatch):
     """Install minimal google.adk and google.genai modules."""
-    modules = {name: ModuleType(name) for name in (
-        "google.adk", "google.adk.agents", "google.adk.events", "google.adk.runners", "google.adk.sessions",
-        "google.genai", "google.genai.types")}
+    modules = {
+        name: ModuleType(name)
+        for name in (
+            "google.adk",
+            "google.adk.agents",
+            "google.adk.events",
+            "google.adk.runners",
+            "google.adk.sessions",
+            "google.genai",
+            "google.genai.types",
+        )
+    }
     modules["google.adk.agents"].BaseAgent = FakeAgent
     modules["google.adk.agents"].ParallelAgent = FakeAgent
     modules["google.adk.events"].Event = FakeEvent
@@ -76,25 +87,32 @@ def fake_adk(monkeypatch):
 async def test_adk_parallel_agent_runs_monitoring_tools_concurrently(fake_adk):
     def slow(value):
         def check():
-            time.sleep(.2)
+            time.sleep(0.2)
             return value
+
         return check
 
     started = time.perf_counter()
-    results = await monitor_parallel({"weather": slow("rain"), "fleet": slow(3), "inventory": slow(7), "demand": slow([])})
+    results = await monitor_parallel(
+        {"weather": slow("rain"), "fleet": slow(3), "inventory": slow(7), "demand": slow([])}
+    )
     assert results == {"weather": "rain", "fleet": 3, "inventory": 7, "demand": []}
-    assert time.perf_counter() - started < .6  # four 0.2 s checks ran side by side, not one after another
+    assert time.perf_counter() - started < 0.6  # four 0.2 s checks ran side by side, not one after another
 
 
 @pytest.mark.asyncio
 async def test_adk_reasoning_returns_the_final_answer_without_thoughts(fake_adk):
-    assert await run_reasoning(SimpleNamespace(name="coordinator", sub_agents=[]), "{}") == "Two orders are ready for review."
+    assert (
+        await run_reasoning(SimpleNamespace(name="coordinator", sub_agents=[]), "{}")
+        == "Two orders are ready for review."
+    )
 
 
 def gemini(answer: str, seen: list):
     def handler(request: httpx.Request) -> httpx.Response:
         seen.append(request)
         return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": answer}]}}]})
+
     return GeminiRestReasoning("test-key-123", httpx.AsyncClient(transport=httpx.MockTransport(handler)))
 
 

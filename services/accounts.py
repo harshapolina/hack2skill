@@ -9,10 +9,11 @@ from time import time
 
 from core.models import ROLES, Role, UserView
 
-SCRYPT = {"n": 2 ** 14, "r": 8, "p": 1, "dklen": 32}
+SCRYPT = {"n": 2**14, "r": 8, "p": 1, "dklen": 32}
 MAX_FAILED_LOGINS = 5
 LOCKOUT_SECONDS = 300
 MIN_PASSWORD_LENGTH = 10
+SALT_BYTES = 16
 
 
 def hash_password(password: str, salt: bytes) -> bytes:
@@ -40,7 +41,7 @@ class AccountStore:
                 email TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL,
                 salt BLOB NOT NULL, hash BLOB NOT NULL, created_at INTEGER NOT NULL,
                 failed INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0)""")
-        self._dummy_salt = secrets.token_bytes(16)
+        self._dummy_salt = secrets.token_bytes(SALT_BYTES)
 
     def count(self) -> int:
         """Return how many accounts exist."""
@@ -54,12 +55,14 @@ class AccountStore:
         problem = password_problem(password)
         if problem:
             raise ValueError(problem)
-        salt = secrets.token_bytes(16)
+        salt = secrets.token_bytes(SALT_BYTES)
         digest = hash_password(password, salt)
         try:
             with self.lock, self.db:
-                self.db.execute("INSERT INTO users (email, name, role, salt, hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-                                (email.casefold(), name, role, salt, digest, int(time())))
+                self.db.execute(
+                    "INSERT INTO users (email, name, role, salt, hash, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+                    (email.casefold(), name, role, salt, digest, int(time())),
+                )
         except sqlite3.IntegrityError:
             raise ValueError("An account with this email already exists.") from None
         return UserView(email=email.casefold(), name=name, role=role)
@@ -99,8 +102,10 @@ class AccountStore:
         """Check credentials; raises PermissionError on failure or lockout without revealing which."""
         now = int(time())
         with self.lock:
-            row = self.db.execute("SELECT email, name, role, salt, hash, failed, locked_until FROM users WHERE email=?",
-                                  (email.casefold(),)).fetchone()
+            row = self.db.execute(
+                "SELECT email, name, role, salt, hash, failed, locked_until FROM users WHERE email=?",
+                (email.casefold(),),
+            ).fetchone()
         if row is None:
             hash_password(password, self._dummy_salt)  # Same work as a real check, so timing does not leak accounts.
             raise PermissionError("Email or password is incorrect.")
@@ -111,8 +116,10 @@ class AccountStore:
             failed += 1
             lock = now + LOCKOUT_SECONDS if failed >= MAX_FAILED_LOGINS else 0
             with self.lock, self.db:
-                self.db.execute("UPDATE users SET failed=?, locked_until=? WHERE email=?",
-                                (0 if lock else failed, lock, stored_email))
+                self.db.execute(
+                    "UPDATE users SET failed=?, locked_until=? WHERE email=?",
+                    (0 if lock else failed, lock, stored_email),
+                )
             raise PermissionError("Email or password is incorrect.")
         if failed:
             with self.lock, self.db:

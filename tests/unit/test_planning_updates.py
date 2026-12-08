@@ -25,7 +25,7 @@ def test_daily_defaults_and_partial_families():
 
 def test_advisory_does_not_block_handoff_but_still_screens_through_routes():
     demand = scenario()[0]
-    advisory, = advisory_zones([demand], {demand.id: {"type": "HEAVY_RAIN"}})
+    (advisory,) = advisory_zones([demand], {demand.id: {"type": "HEAVY_RAIN"}})
     route = Route(path=[DEPOT, A], meters=4900, seconds=840, source="Test")
     assert intersects(route.path, advisory)
     assert select_route([route], [advisory], A) == route
@@ -43,8 +43,10 @@ def test_only_consecutive_route_points_are_removed():
 
 def test_priority_is_ranked_once_and_legacy_labels_rejected():
     seed = scenario()[0]
-    requests = [seed.model_copy(update={"priority": priority, "id": str(i)})
-                for i, priority in enumerate(("LOW", "HIGH", "CRITICAL", "MEDIUM", "HIGH"))]
+    requests = [
+        seed.model_copy(update={"priority": priority, "id": str(i)})
+        for i, priority in enumerate(("LOW", "HIGH", "CRITICAL", "MEDIUM", "HIGH"))
+    ]
     ordered = request_priority(requests)
     assert [row.id for row in ordered] == ["2", "1", "4", "3", "0"]
     provider = DemoProviders()
@@ -57,11 +59,20 @@ def test_priority_is_ranked_once_and_legacy_labels_rejected():
 @pytest.mark.asyncio
 async def test_coordinator_uses_json_reasoning_payload(monkeypatch):
     from services import reasoning
+
     complete = AsyncMock(return_value="Checked the proposal.")
     monkeypatch.setattr(reasoning, "run_reasoning", complete)
     monkeypatch.setattr(reasoning.coordinator, "build_agent", Mock(return_value=object()))
-    facts = [{"destination": "Ward 4", "items": {"Food packs": 20}, "vehicle": "VAN",
-              "route_minutes": 14, "hazards_avoided": ["closed-bridge"], "status": "awaiting_approval"}]
+    facts = [
+        {
+            "destination": "Ward 4",
+            "items": {"Food packs": 20},
+            "vehicle": "VAN",
+            "route_minutes": 14,
+            "hazards_avoided": ["closed-bridge"],
+            "status": "awaiting_approval",
+        }
+    ]
     assert await RealReasoning().explain(facts) == "Checked the proposal."
     assert json.loads(complete.call_args.args[1]) == {"orders": facts}
 
@@ -73,8 +84,10 @@ def test_cloud_configuration_and_browser_contract():
     js = "\n".join(path.read_text(encoding="utf8") for path in sorted((root / "web" / "js").glob("*.js")))
     assert "--proxy-headers" in docker and "--forwarded-allow-ips=" in docker
     assert "--set-secrets=" in build and "--min-instances=1" in build
-    assert all(f"{key}={key}:latest" in build for key in (
-        "GOOGLE_API_KEY", "GOOGLE_MAPS_API_KEY", "OPERATOR_KEY", "SCHEDULER_KEY"))
+    assert all(
+        f"{key}={key}:latest" in build
+        for key in ("GOOGLE_API_KEY", "GOOGLE_MAPS_API_KEY", "OPERATOR_KEY", "SCHEDULER_KEY")
+    )
     assert "Agent 25" not in js and "reliefnet-demo" not in js
     assert "AdvancedMarkerElement" in js and "libraries=marker" in js and "mapId:" in js
     assert "document.hidden" in js
@@ -92,8 +105,11 @@ def test_public_functions_documented_and_typed():
                 if not isinstance(function, (ast.FunctionDef, ast.AsyncFunctionDef)) or function.name.startswith("_"):
                     continue
                 args = function.args.posonlyargs + function.args.args + function.args.kwonlyargs
-                if (not ast.get_docstring(function) or function.returns is None
-                        or any(arg.annotation is None for arg in args if arg.arg not in {"self", "cls"})):
+                if (
+                    not ast.get_docstring(function)
+                    or function.returns is None
+                    or any(arg.annotation is None for arg in args if arg.arg not in {"self", "cls"})
+                ):
                     missing.append(f"{file.name}:{function.name}")
     assert not missing, missing
 

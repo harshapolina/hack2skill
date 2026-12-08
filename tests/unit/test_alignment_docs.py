@@ -5,8 +5,12 @@ import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCUMENTS = [ROOT / "README.md", ROOT / "AGENTS.md", ROOT / "docs" / "PROBLEM_ALIGNMENT.md",
-             *sorted((ROOT / "docs" / "workflows").glob("*.md"))]
+DOCUMENTS = [
+    ROOT / "README.md",
+    ROOT / "AGENTS.md",
+    ROOT / "docs" / "PROBLEM_ALIGNMENT.md",
+    *sorted((ROOT / "docs" / "workflows").glob("*.md")),
+]
 REFERENCE = re.compile(r"`((?:agents|api|core|services|tests|tools|web)/[\w./-]+?)(?:::(\w+))?`")
 
 

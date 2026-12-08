@@ -5,11 +5,14 @@
   "type": "module",
   "scripts": {
     "lint": "eslint web tools/standalone tests/frontend",
-    "test": "node --test tests/frontend/dashboard.test.mjs"
+    "test": "node --test \"tests/frontend/*.test.mjs\""
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "eslint": "^10.16.0",
     "globals": "^17.15.0"
+  },
+  "engines": {
+    "node": ">=22"
   }
 }

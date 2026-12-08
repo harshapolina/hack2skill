@@ -14,8 +14,12 @@ def ensure_secrets(settings: Path) -> dict[str, str]:
     from dotenv import dotenv_values
 
     values = {key: value for key, value in dotenv_values(settings).items() if value} if settings.exists() else {}
-    missing = {"OPERATOR_KEY": token_urlsafe(32), "SESSION_SECRET": token_urlsafe(48),
-               "ADMIN_EMAIL": ADMIN_EMAIL, "ADMIN_PASSWORD": "Rn-" + token_urlsafe(12) + "-9"}
+    missing = {
+        "OPERATOR_KEY": token_urlsafe(32),
+        "SESSION_SECRET": token_urlsafe(48),
+        "ADMIN_EMAIL": ADMIN_EMAIL,
+        "ADMIN_PASSWORD": "Rn-" + token_urlsafe(12) + "-9",
+    }
     additions = {key: value for key, value in missing.items() if key not in values}
     if additions:
         with settings.open("a", encoding="utf-8") as handle:
@@ -31,11 +35,19 @@ def main() -> None:
     if len(values["OPERATOR_KEY"]) < MIN_SECRET_LENGTH or len(values["SESSION_SECRET"]) < MIN_SESSION_SECRET_LENGTH:
         raise SystemExit("OPERATOR_KEY and SESSION_SECRET in .env.public must be long private values.")
     environ.setdefault("REQUIRE_SIGN_IN", "true")  # real field records and driver links need accounts
-    environ.update(USE_MOCKS="false", LIVE_PROVIDER="public", OPERATOR_KEY=values["OPERATOR_KEY"],
-                   SESSION_SECRET=values["SESSION_SECRET"], ADMIN_EMAIL=values["ADMIN_EMAIL"],
-                   ADMIN_PASSWORD=values["ADMIN_PASSWORD"])
-    print(f"Open http://127.0.0.1:8090 and sign in as {values['ADMIN_EMAIL']}. "
-          "The password is ADMIN_PASSWORD in .env.public (keep that file private).", flush=True)
+    environ.update(
+        USE_MOCKS="false",
+        LIVE_PROVIDER="public",
+        OPERATOR_KEY=values["OPERATOR_KEY"],
+        SESSION_SECRET=values["SESSION_SECRET"],
+        ADMIN_EMAIL=values["ADMIN_EMAIL"],
+        ADMIN_PASSWORD=values["ADMIN_PASSWORD"],
+    )
+    print(
+        f"Open http://127.0.0.1:8090 and sign in as {values['ADMIN_EMAIL']}. "
+        "The password is ADMIN_PASSWORD in .env.public (keep that file private).",
+        flush=True,
+    )
     uvicorn.run("api.main:app", host="127.0.0.1", port=8090, access_log=False)
 
 

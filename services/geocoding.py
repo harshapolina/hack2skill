@@ -3,11 +3,15 @@
 from functools import lru_cache
 from typing import Protocol
 
+from core.models import Place
+
 from .maps import GoogleMaps
 
+GEOCODE_CACHE_SIZE = 128
 
-@lru_cache(maxsize=128)
-def cached_geocode(maps: GoogleMaps, address: str) -> dict:
+
+@lru_cache(maxsize=GEOCODE_CACHE_SIZE)
+def cached_geocode(maps: GoogleMaps, address: str) -> Place:
     """Resolve and cache submitted addresses by provider instance."""
     return maps.geocode(address)
 
@@ -15,7 +19,7 @@ def cached_geocode(maps: GoogleMaps, address: str) -> dict:
 class Geocoder(Protocol):
     """Anything that turns an address into a point."""
 
-    def geocode(self, address: str) -> dict:
+    def geocode(self, address: str) -> Place:
         """Resolve a submitted address with the selected geocoder."""
         ...
 
@@ -26,7 +30,6 @@ class RealGeocoder:
     def __init__(self, maps: GoogleMaps) -> None:
         self.maps = maps
 
-    def geocode(self, address: str) -> dict:
+    def geocode(self, address: str) -> Place:
         """Resolve a submitted address with the selected geocoder."""
         return cached_geocode(self.maps, " ".join(address.split()))
-

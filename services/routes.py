@@ -24,4 +24,3 @@ class RealRoutes:
     def routes(self, assignment: Assignment) -> list[Route]:
         """Return provider route candidates for the supplied assignment."""
         return self.maps.routes(assignment)
-
