@@ -290,7 +290,8 @@ select.role{min-height:34px;padding:.25rem .5rem;width:auto}
 .btn.glass,.btn.glass-primary{color:#fff;background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.2);backdrop-filter:blur(6px);text-decoration:none}
 .btn.glass:hover:not(:disabled){background:rgba(255,255,255,.16)!important;border-color:rgba(255,255,255,.35)}
 .btn.glass-primary{background:linear-gradient(135deg,#2dd4bf,#0f766e);border-color:transparent;box-shadow:0 6px 18px -6px rgba(45,212,191,.7)}
-.btn.glass-primary:hover{filter:brightness(1.08)}
+.btn.glass-primary:hover:not(:disabled){background:linear-gradient(135deg,#5eead4,#14b8a6);border-color:transparent;color:#fff;box-shadow:0 8px 22px -6px rgba(45,212,191,.85);transform:translateY(-1px)}
+.btn.glass:hover:not(:disabled),.btn.glass-primary:hover:not(:disabled){color:#fff}
 .btn.danger-glass{border-color:rgba(248,113,113,.5)}
 .btn.danger-glass:hover:not(:disabled){background:rgba(248,113,113,.18)!important}
 .hero-side{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.12);border-radius:16px;padding:1rem;backdrop-filter:blur(8px)}
