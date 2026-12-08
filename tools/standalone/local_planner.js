@@ -288,7 +288,8 @@ function agentReasoning({ requests, readings, assignments, orders, unmatched, st
         ...assignments.map(row => 'Picked ' + row.vehicle.id + ' for ' + row.request.name + ': ' + row.why.reason)
       ],
       output: assignments.map(row => row.vehicle.id + ' → ' + row.request.name).join('; ') || 'No vehicle assigned.' },
-    { agent: 'Route', role: 'Plans the safest road route for each truck.', engine: 'OSRM routing API',
+    { agent: 'Route', role: 'Plans the safest road route for each truck.', engine: [...new Set(orders.map(order => order.route.source === 'Simulation' ? 'Scripted demo route'
+        : order.route.source.startsWith('OSRM') ? 'OSRM routing API' : order.route.source))].join(' + ') || 'OSRM routing API',
       inputs: assignments.map(row => row.vehicle.id + ': vehicle → ' + row.warehouse.name + ' → ' + row.request.name),
       steps: orders.flatMap(order => [
         order.assignment.vehicle.id + ': ' + order.route.source + ' returned ' + km(order.route.meters) + ', about '
@@ -448,7 +449,9 @@ async function api(path, body) {
       for (const [item, count] of Object.entries(order.assignment.items)) stock[item] -= count;
       busyVehicles.add(order.assignment.vehicle.id);
       order.status = 'dispatched';
-      order.timeline.push({ at: now(), event: 'Operator approved (' + (session?.email ?? 'operator') + '). Reserved stock at ' + order.assignment.warehouse.name
+      const approver = session?.email === 'Dispatch autopilot' ? 'Autopilot approved: stock, capacity and hazard checks passed.'
+        : 'Operator approved (' + (session?.email ?? 'operator') + ').';
+      order.timeline.push({ at: now(), event: approver + ' Reserved stock at ' + order.assignment.warehouse.name
         + ' (' + manifest(order.assignment.items) + ') and ' + order.assignment.vehicle.id + ' dispatched.' });
       localMission.reasoning.find(row => row.agent === 'Dispatch').steps.push('Approved ' + order.assignment.vehicle.id
         + ': deducted ' + units(order.assignment.items) + ' units from ' + order.assignment.warehouse.name + '.');
